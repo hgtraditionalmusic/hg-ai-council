@@ -38,13 +38,18 @@
       <button id="approve" class="primary">Làm theo phương án này</button>
       <button id="reject">Bỏ</button>
     </div>
+    <section id="queue" aria-label="Hàng chờ" hidden></section>
     <form id="composer">
       <div class="row">
         <label class="switch"><input type="checkbox" id="council"><span></span>Làm việc chung</label>
         <div id="chips" role="group" aria-label="Chọn AI"></div>
       </div>
+      <div id="files" hidden></div>
       <div class="row input">
+        <button id="attach" type="button" class="icon" aria-label="Đính kèm ảnh, video hoặc tệp" title="Đính kèm ảnh, video hoặc tệp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5.2 5.2 0 0 1-7.4-7.4l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8"/></svg></button>
+        <input id="pick" type="file" multiple hidden>
         <textarea id="text" rows="1" placeholder="Hỏi hoặc giao việc…" aria-label="Nội dung"></textarea>
+        <button id="mic" type="button" class="icon" aria-label="Nói để nhập" title="Nói để nhập"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
         <button id="send" class="primary" type="submit">Gửi</button>
         <button id="stop" type="button" hidden>Dừng</button>
       </div>

@@ -204,7 +204,6 @@ test('hai phiên không cùng sửa một thư mục, lệnh từ xa không có 
   const f = finished(app);
   app.send(a, { text: 'NGỦ', agents: ['claude'] });
   assert.throws(() => app.send(b, { text: 'x', agents: ['codex'] }), /Một phiên khác/);
-  assert.throws(() => app.send(a, { text: 'x', agents: ['codex'] }), /đang chạy/);
   app.stop(a);
   await f;
   app.setLevel(b, 'full');

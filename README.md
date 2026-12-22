@@ -4,6 +4,9 @@ Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigr
 
 - **Ra lệnh riêng:** chọn một AI, chỉ AI đó trả lời.
 - **Làm việc chung:** bật công tắc, các AI được chọn cùng bàn bạc, thống nhất một phương án, chia nhau làm, rồi một AI kiểm tra kết quả.
+- **Xem trang web thật:** nhắc tới một trang web thì ứng dụng tự mở, chụp ở khổ máy tính và điện thoại, rồi đưa cho cả nhóm cùng xem.
+- **Gửi tiếp khi đang chạy:** yêu cầu mới vào hàng chờ và tự chạy khi tới lượt. Kèm được ảnh, video và tệp.
+- **Nói để nhập:** bấm micro rồi nói tiếng Việt hoặc tiếng Anh. Tiếng nói được chép ngay trên máy.
 - **Từ xa:** ra lệnh từ điện thoại qua trình duyệt hoặc Telegram, máy tính ở nhà làm việc.
 
 ## Tải về
@@ -38,11 +41,13 @@ Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai 
 1. **Đề xuất:** mỗi AI nghĩ độc lập.
 2. **Phản biện:** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
 3. **Phương án chung:** AI chủ trì hợp nhất và chia việc.
-4. **Biểu quyết:** còn phản đối thì sửa và biểu quyết lại một lần.
+4. **Biểu quyết:** còn phản đối thì sửa và biểu quyết lại, tối đa ba vòng ở mức Kỹ, hai vòng ở mức Nhanh.
 5. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
 6. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
 
-Bốn bước đầu chỉ được đọc. Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+Bốn bước đầu chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Mỗi AI cũng được cho biết cả nhóm làm được gì. Người đồng ý có thể kèm lời nhắc, và lời nhắc đó được giao cho người làm.
+
+ Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
 
 Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mức bàn bạc **Nhanh** để bỏ vòng phản biện.
 
@@ -51,12 +56,18 @@ Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mứ
 | Mức | Ý nghĩa |
 |---|---|
 | Chỉ đọc | AI chỉ đọc và trả lời |
-| Sửa trong thư mục (mặc định) | AI làm việc theo sandbox của từng công cụ |
+| Sửa trong thư mục (mặc định) | AI làm việc theo sandbox của từng công cụ, có mạng để cài gói và gọi trang web |
 | Toàn quyền | AI chạy mọi lệnh. Chỉ bật được trên máy tính, và lệnh từ điện thoại không bao giờ dùng mức này |
 
 - Riêng Hermes không có sandbox theo thư mục. Ở mức giữa, Hermes chỉ có cơ chế hỏi duyệt lệnh nguy hiểm của chính nó.
 - Sau mỗi việc chung, ứng dụng hiện đúng các tệp đã đổi và có nút **Hoàn tác thay đổi**. Tệp được sửa tiếp sau đó được giữ nguyên. Cần có `git`. Không hoàn tác được tệp bị `.gitignore` bỏ qua, tệp bí mật như `.env`, và thư mục quá 400 MB hoặc 20.000 tệp.
 - Hoàn tác không áp dụng cho lệnh riêng từng AI.
+
+## Hàng chờ, tệp đính kèm và giọng nói
+
+- **Hàng chờ:** đang chạy vẫn gửi tiếp được. Bấm Dừng, gặp lỗi hoặc có phương án chờ duyệt thì hàng chờ đứng yên, không tự tốn thêm lượt.
+- **Tệp đính kèm:** kéo thả, dán hoặc bấm nút kẹp giấy, tối đa 2 GB mỗi tệp. Video được tách thành tối đa 12 khung hình và phần lời nói, vì phần lớn AI chỉ xem được ảnh. Hermes không xem được ảnh. Xoá phiên thì tệp đính kèm bị xoá theo.
+- **Giọng nói:** lần đầu cần tải khoảng 600 MB, chiếm 1 GB ổ đĩa. Dùng Whisper large-v3-turbo chạy bằng CPU. Tên riêng và chỗ ồn có thể sai, nên lời chép hiện trong ô nhập để sửa trước khi gửi. Trên điện thoại, dùng nút micro của bàn phím.
 
 ## Điều khiển từ điện thoại
 
@@ -85,8 +96,10 @@ npm run dist:mac   # đóng gói Mac, phải chạy trên máy Mac
 | `src/core/runner.js` | Chạy một lượt, dừng, phân loại lỗi |
 | `src/core/council.js` | Quy trình làm việc chung |
 | `src/core/app.js` | Phiên, khoá thư mục, ghép các phần |
+| `src/core/material.js`, `files.js` | Trang web, thư mục và tệp đính kèm đưa cho AI |
+| `src/core/speech.js` | Nhận giọng nói trên máy |
 | `src/core/snapshot.js` | So sánh và hoàn tác tệp |
 | `src/core/server.js`, `telegram.js` | Giao diện, ghép đôi điện thoại, Telegram |
-| `src/main/` | Vỏ Electron |
+| `src/main/` | Vỏ Electron, chụp trang web, tách video |
 
 Bản cài chưa ký số nên Windows SmartScreen và Gatekeeper của Mac sẽ cảnh báo ở lần mở đầu.

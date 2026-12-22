@@ -1,7 +1,7 @@
 {
   "name": "hg-ai-council",
   "productName": "HG Hoi Dong AI",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Điều phối Claude, Codex, ChatGPT, Gemini và Antigravity trong một ứng dụng: ra lệnh riêng từng AI hoặc cho cả nhóm bàn bạc rồi chia việc.",
   "author": "HG Group",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -14,12 +14,13 @@
   "scripts": {
     "start": "electron .",
     "serve": "node src/cli.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=60000 test/*.test.js",
     "dist:win": "electron-builder --win --publish never",
     "dist:mac": "electron-builder --mac --publish never"
   },
   "dependencies": {
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -66,7 +67,10 @@
       ],
       "category": "public.app-category.productivity",
       "identity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Dùng micro khi anh bấm nút nói để nhập lệnh. Tiếng nói được xử lý ngay trên máy."
+      }
     },
     "asar": true,
     "electronFuses": {
@@ -77,6 +81,9 @@
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false,
       "resetAdHocDarwinSignature": true
-    }
+    },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
+    ]
   }
 }

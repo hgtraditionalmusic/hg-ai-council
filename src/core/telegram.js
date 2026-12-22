@@ -141,9 +141,9 @@ export class Telegram {
     if (cmd) l.last = cmd === 'chung' ? { mode: 'council', agents: this.app.settings.team } : { mode: 'solo', agents: [COMMANDS[cmd]] };
     const target = l.last || { mode: 'solo', agents: [this.app.settings.lead] };
     if (!l.sessionId) l.sessionId = this.app.createSession(this.app.settings.folders[0] || '').id;
-    this.app.send(l.sessionId, { ...target, text, remote: true });
+    const { queued } = this.app.send(l.sessionId, { ...target, text, remote: true });
     const s = this.app.session(l.sessionId);
-    return this.say(chat, `Đã giao cho ${target.mode === 'council' ? 'cả nhóm' : AGENTS[target.agents[0]].name}.\nThư mục: ${s.folder}`);
+    return this.say(chat, `${queued ? `Đang bận, đã xếp hàng thứ ${queued} cho` : 'Đã giao cho'} ${target.mode === 'council' ? 'cả nhóm' : AGENTS[target.agents[0]].name}.\nThư mục: ${s.folder}`);
   }
 
   #report(s) {

@@ -11,6 +11,7 @@ export const DEFAULTS = {
   autoExecute: true,      // thống nhất xong thì tự làm
   hermesReserve: true,    // có AI hết lượt thì gọi Hermes vào thay
   models: {},
+  speechLanguage: 'vi',
   remote: { enabled: false, address: '' },
   keepAwake: true,
   startAtLogin: false,
@@ -35,6 +36,7 @@ export class Store {
       // Ứng dụng tắt giữa chừng: đánh dấu lại để không hiện "đang chạy" mãi.
       if (s.status === 'running') s.status = 'idle';
       for (const m of s.messages) if (m.status === 'running') { m.status = 'error'; m.error = 'Bị ngắt vì ứng dụng đã tắt.'; }
+      if (s.queue?.length) s.paused = true;
       this.sessions.set(s.id, s);
     }
   }

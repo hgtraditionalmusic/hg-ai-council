@@ -44,7 +44,7 @@ export async function runAgent(options) {
   return { ...second, ms: first.ms + second.ms };
 }
 
-async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
+async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', dirs = [], signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
   const agent = AGENTS[id];
   const started = Date.now();
   // ChatGPT và Gemini chỉ tư vấn, nên không bao giờ được chạy cao hơn mức đọc.
@@ -60,7 +60,7 @@ async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', res
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnTool(file, agent.cli.args({ level: safeLevel, model, resume }), { cwd, env: childEnv() });
+      child = spawnTool(file, agent.cli.args({ level: safeLevel, model, resume, dirs }), { cwd, env: childEnv() });
     } catch (e) {
       resolve(fail('failed', e.message));
       return;

@@ -11,6 +11,12 @@ const root = win ? path.join('dist', 'win-unpacked') : path.join('dist', mac, `$
 const exe = win ? path.join(root, `${name}.exe`) : path.join(root, 'MacOS', name);
 const asar = win ? path.join(root, 'resources', 'app.asar') : path.join(root, 'Resources', 'app.asar');
 
+// Bộ nhận giọng nói là mã máy, phải nằm ngoài app.asar và đủ cho mọi loại chip mà bản cài nhắm tới.
+for (const name of win ? ['win-x64'] : [`darwin-${os.arch()}`]) {
+  const dir = path.join(`${asar}.unpacked`, 'node_modules', `sherpa-onnx-${name}`);
+  if (!fs.existsSync(path.join(dir, 'sherpa-onnx.node'))) { console.error(`Thiếu bộ nhận giọng nói: ${dir}`); process.exit(1); }
+}
+
 async function opens(seconds) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-'));
   const child = spawn(exe, [`--user-data-dir=${data}`], { stdio: 'inherit' });

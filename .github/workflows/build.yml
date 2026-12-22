@@ -2,6 +2,7 @@ name: Đóng gói
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
     inputs:
       publish:
@@ -17,14 +18,19 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, script: 'dist:win', files: 'dist/*.exe' }
-          - { os: macos-latest, script: 'dist:mac', files: 'dist/*.dmg' }
+          - { os: macos-15-intel, script: 'dist:mac', files: 'dist/*.dmg' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
+      # Bản Mac đóng gói cho cả hai loại chip nên cần bộ nhận giọng nói của cả hai.
+      - if: runner.os == 'macOS'
+        run: npm install --no-save --force sherpa-onnx-darwin-x64@2.0.4 sherpa-onnx-darwin-arm64@2.0.4
       - run: npm test
       - run: npm run ${{ matrix.script }}
       - run: node scripts/smoke.mjs
@@ -33,20 +39,15 @@ jobs:
           name: hg-hoi-dong-ai-${{ matrix.os }}
           path: ${{ matrix.files }}
           if-no-files-found: error
-  release:
-    if: inputs.publish
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
-      - env:
+      # Mỗi hệ máy tự đăng phần của mình, để máy Mac của GitHub bận thì bản Windows vẫn ra được.
+      - if: inputs.publish
+        shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(node -p "require('./package.json').version")"
-          (cd files && sha256sum * > SHA256SUMS.txt)
-          gh release create "$version" files/* --prerelease --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
-            --notes "Bản thử. Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo."
+          sums="SHA256SUMS-${{ runner.os }}.txt"
+          (cd dist && shasum -a 256 ${{ runner.os == 'Windows' && '*.exe' || '*.dmg' }} > "$sums")
+          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --prerelease --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
+            --notes "Bản thử. Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo." || gh release view "$version" >/dev/null
+          gh release upload "$version" ${{ matrix.files }} "dist/$sums" --clobber

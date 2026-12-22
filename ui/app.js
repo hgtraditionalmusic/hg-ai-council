@@ -114,6 +114,10 @@ function onEvent(e) {
   } else if (e.type === 'removed') {
     state.sessions = state.sessions.filter((s) => s.id !== e.id);
     if (current?.id === e.id) newSession(); else drawSessions();
+  } else if (e.type === 'speech') {
+    state.speech = e.speech;
+    if (e.speech.error) toast(e.speech.error);
+    drawMic();
   } else if (e.type === 'agents' || e.type === 'settings') refresh();
 }
 
@@ -135,7 +139,7 @@ function newSession() {
   $('text').focus();
 }
 
-function drawAll() { drawSessions(); drawHead(); drawChips(); drawLog(); }
+function drawAll() { drawSessions(); drawHead(); drawMic(); drawChips(); drawLog(); }
 
 function drawSessions() {
   const label = { running: 'Đang chạy', waiting: 'Chờ anh duyệt' };
@@ -158,7 +162,8 @@ function drawHead() {
   $('level').className = level;
   const running = current?.status === 'running';
   $('stop').hidden = !running;
-  $('send').hidden = running;
+  $('send').textContent = running ? 'Xếp hàng' : 'Gửi';
+  drawQueue();
   const log = $('log');
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   $('pending').hidden = !current?.pending;
@@ -209,6 +214,112 @@ function drawChips() {
 
 $('council').onchange = () => { council = $('council').checked; keep('council', council); drawChips(); };
 
+// Hàng chờ: gửi tiếp khi nhóm đang làm.
+function drawQueue() {
+  const q = current?.queue || [];
+  $('queue').hidden = !q.length;
+  if (!q.length) return;
+  const paused = current.paused && current.status !== 'running';
+  $('queue').replaceChildren(
+    h('div', { class: 'qhead' }, h('strong', {}, `${q.length} yêu cầu đang chờ`),
+      h('span', {}, paused ? 'Đang tạm dừng.' : current.pending ? 'Chạy tiếp sau khi anh duyệt hoặc bỏ phương án.' : 'Tự chạy khi việc này xong.'),
+      paused && !current.pending ? h('button', { onclick: act(() => api(`sessions/${current.id}/resume`, {})) }, 'Chạy tiếp') : null),
+    h('ol', {}, ...q.map((x) => h('li', {},
+      h('span', {}, x.text), h('small', {}, `${x.mode === 'council' ? 'Cả nhóm' : x.agents.map((a) => agent(a).name).join(', ')}${x.files.length ? `, kèm ${x.files.join(', ')}` : ''}`),
+      h('button', { class: 'icon', 'aria-label': `Bỏ yêu cầu: ${x.text.slice(0, 60)}`, onclick: act(() => api(`sessions/${current.id}/unqueue`, { itemId: x.id })) }, '✕')))));
+}
+
+// Tệp đính kèm: giữ ở trình duyệt, tới lúc gửi mới tải lên.
+let files = [];
+const size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`);
+function addFiles(list) {
+  for (const file of list) {
+    if (file.size > 2 * 1024 ** 3) { toast(`${file.name} lớn hơn 2 GB.`); continue; }
+    files.push({ file, sent: null, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' });
+  }
+  drawFiles();
+}
+function drawFiles() {
+  $('files').hidden = !files.length;
+  $('files').replaceChildren(...files.map((f) => h('div', { class: 'file' },
+    f.preview ? h('img', { src: f.preview, alt: '' }) : null,
+    h('span', {}, f.file.name || 'Ảnh vừa dán'), h('small', {}, f.sent === null ? size(f.file.size) : `Đang tải ${Math.round(f.sent * 100)}%`),
+    h('button', { type: 'button', class: 'icon', disabled: sending, 'aria-label': `Bỏ tệp ${f.file.name}`, onclick: () => { files = files.filter((x) => x !== f); if (f.preview) URL.revokeObjectURL(f.preview); drawFiles(); } }, '✕'))));
+}
+// fetch không báo tiến độ tải lên, nên dùng XMLHttpRequest.
+const upload = (id, f) => new Promise((resolve, reject) => {
+  const x = new XMLHttpRequest();
+  x.open('POST', `/api/sessions/${id}/files`);
+  x.setRequestHeader('X-Name', encodeURIComponent(f.file.name || 'anh-dan.png'));
+  x.responseType = 'json';
+  x.upload.onprogress = (e) => { f.sent = e.loaded / e.total; drawFiles(); };
+  x.onload = () => (x.status === 200 ? resolve(x.response.id) : reject(new Error(x.response?.error || `Không tải lên được ${f.file.name}.`)));
+  x.onerror = () => reject(new Error(`Mất kết nối khi tải ${f.file.name}.`));
+  x.send(f.file);
+});
+$('attach').onclick = () => $('pick').click();
+$('pick').onchange = () => { addFiles($('pick').files); $('pick').value = ''; };
+$('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } };
+document.ondragover = (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } };
+document.ondragleave = (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); };
+document.ondrop = (e) => { document.body.classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } };
+
+// Nói để nhập. Micro chỉ dùng được trên máy tính, vì trình duyệt điện thoại đòi đường truyền https.
+let rec = null;
+function drawMic() {
+  const b = $('mic');
+  const s = state.speech;
+  b.hidden = !navigator.mediaDevices?.getUserMedia;
+  b.className = `icon${rec ? ' on' : ''}`;
+  b.disabled = s.progress !== null || rec?.busy;
+  const say = rec?.busy ? 'Đang chép lời…' : rec ? 'Bấm để dừng và chép lời' : s.progress !== null ? `Đang tải bộ nhận giọng nói ${s.progress}%` : 'Nói để nhập';
+  b.title = say;
+  b.setAttribute('aria-label', say);
+  $('text').placeholder = rec || s.progress !== null ? say : 'Hỏi hoặc giao việc…';
+}
+$('mic').onclick = act(async () => {
+  if (rec) return stopMic();
+  if (!state.speech.ready) {
+    if (confirm('Tải bộ nhận giọng nói về máy? Chỉ tải một lần, chiếm khoảng 1 GB ổ đĩa. Tiếng nói được xử lý ngay trên máy, không gửi đi đâu.')) await api('speech-install', {});
+    return undefined;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    throw new Error(e.name === 'NotFoundError' ? 'Máy chưa cắm micro.' : 'Chưa dùng được micro. Kiểm tra quyền micro trong cài đặt của máy.');
+  }
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule('mic.js');
+  const node = new AudioWorkletNode(ctx, 'mic');
+  rec = { stream, ctx, parts: [], busy: false, limit: setTimeout(() => stopMic(), 10 * 60_000) };
+  node.port.onmessage = (e) => { rec?.parts.push(e.data.pcm); $('mic').style.setProperty('--level', Math.min(1, e.data.level * 8)); };
+  ctx.createMediaStreamSource(stream).connect(node);
+  drawMic();
+  return undefined;
+});
+const stopMic = act(async () => {
+  const r = rec;
+  if (!r || r.busy) return;
+  r.busy = true;
+  clearTimeout(r.limit);
+  r.stream.getTracks().forEach((t) => t.stop());
+  await r.ctx.close();
+  drawMic();
+  try {
+    const res = await fetch('/api/speech', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob(r.parts) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error);
+    if (!out.text) { toast('Không nghe thấy tiếng nói.'); return; }
+    const t = $('text');
+    const [a, b] = [t.selectionStart, t.selectionEnd];
+    const before = t.value.slice(0, a);
+    t.setRangeText(`${before && !/\s$/.test(before) ? ' ' : ''}${out.text}`, a, b, 'end');
+    grow();
+    t.focus();
+  } finally { rec = null; drawMic(); }
+});
+
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; };
 $('text').oninput = grow;
 $('text').onkeydown = (e) => {
@@ -220,7 +331,7 @@ let sending = false;
 $('composer').onsubmit = act(async (e) => {
   e.preventDefault();
   const text = $('text').value.trim();
-  if (!text || sending || current?.status === 'running') return;
+  if ((!text && !files.length) || sending) return;
   sending = true;
   try {
     if (!current) {
@@ -230,11 +341,15 @@ $('composer').onsubmit = act(async (e) => {
       folder = '';
       newLevel = 'work';
     }
-    await api(`sessions/${current.id}/send`, { text, mode: council ? 'council' : 'solo', agents: council ? team : solo });
+    const { id } = current;
+    for (const f of files) f.id ??= await upload(id, f);
+    await api(`sessions/${id}/send`, { text, files: files.map((f) => f.id), mode: council ? 'council' : 'solo', agents: council ? team : solo });
+    files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+    files = [];
     $('text').value = '';
     grow();
     $('log').scrollTop = $('log').scrollHeight;
-  } finally { sending = false; }
+  } finally { sending = false; files.forEach((f) => { f.sent = null; }); drawFiles(); }
 });
 $('stop').onclick = act(() => api(`sessions/${current.id}/stop`, {}));
 $('approve').onclick = act(() => api(`sessions/${current.id}/approve`, {}));
@@ -294,7 +409,8 @@ function message(m) {
 }
 
 function buildMessage(m) {
-  if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text);
+  if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text,
+    m.files?.length ? h('div', { class: 'sent' }, ...m.files.map((f) => (/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? h('img', { src: `/api/sessions/${current.id}/files/${f.id}`, alt: f.name, loading: 'lazy' }) : h('span', {}, f.name)))) : null);
   if (m.role === 'system') return h('div', { class: 'msg system' }, m.text);
   if (m.role === 'result') return resultCard(m);
   const status = { running: 'đang làm…', error: 'gặp lỗi', cancelled: 'đã dừng' }[m.status] || (m.ms ? seconds(m.ms) : '');
@@ -313,7 +429,7 @@ function body(m) {
     if (m.status === 'running') return null;
     try {
       const v = JSON.parse(m.text.slice(m.text.indexOf('{'), m.text.lastIndexOf('}') + 1));
-      const say = m.phase === 'vote' ? `**${v.agree ? 'Đồng ý' : 'Phản đối'}.** ${v.reason || ''}` : v.plan || v.report;
+      const say = m.phase === 'vote' ? `**${v.agree ? 'Đồng ý' : 'Phản đối'}.** ${v.reason || ''}${v.notes?.length ? `\n\nNhắc thêm: ${[].concat(v.notes).join('; ')}` : ''}` : v.plan || v.report;
       if (typeof say === 'string') { box.append(markdown(say)); return box; }
     } catch { /* hiện nguyên văn */ }
   }
@@ -328,6 +444,7 @@ function resultCard(m) {
     return h('section', { class: `result${m.agreed ? '' : ' warn'}` },
       h('h2', {}, m.agreed ? 'Cả nhóm đã thống nhất' : 'Nhóm chưa thống nhất hoàn toàn'), md,
       m.tasks.length ? h('ul', { class: 'tasks' }, ...m.tasks.map((t) => h('li', {}, h('strong', {}, agent(t.agent).name), `: ${t.title}`))) : null,
+      m.notes ? h('p', { class: 'votes' }, `Giao kèm cho người làm: ${m.notes}`) : null,
       m.reason ? h('p', { class: 'votes' }, `Ý kiến còn lại: ${m.reason}`) : null);
   }
   const mark = { A: 'thêm', M: 'sửa', D: 'xoá' };
@@ -380,6 +497,7 @@ function drawSettings() {
     toggle('Thống nhất xong thì tự làm luôn', s.autoExecute, (v) => save({ autoExecute: v })),
     toggle('Có AI hết lượt thì gọi Hermes vào thay', s.hermesReserve, (v) => save({ hermesReserve: v })));
   if (state.local) {
+    out.push(h('h3', {}, 'Nói để nhập'), choose('Ngôn ngữ khi nói', s.speechLanguage, [['vi', 'Tiếng Việt'], ['en', 'Tiếng Anh']], (v) => save({ speechLanguage: v })));
     out.push(h('h3', {}, 'Điều khiển từ điện thoại'),
       toggle('Cho điện thoại kết nối', s.remote.enabled, (v) => { pairInfo = null; save({ remote: { ...s.remote, enabled: v } }); }));
     if (s.remote.enabled) {

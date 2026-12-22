@@ -92,6 +92,18 @@ a { color: var(--accent); }
 .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
 .row.input { flex-wrap: nowrap; align-items: flex-end; margin: 0; }
 #text { flex: 1; min-width: 0; resize: none; max-height: 40vh; padding: 9px 12px; }
+#composer .icon, #files .icon, #queue .icon { color: var(--soft); flex: none; }
+#attach, #mic { height: 44px; width: 40px; padding: 0; display: grid; place-items: center; border-radius: 8px; } #attach:hover, #mic:hover { color: var(--ink); background: var(--panel); }
+#attach svg, #mic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#mic.on { color: var(--on-accent); background: var(--bad); box-shadow: 0 0 0 calc(var(--level, 0) * 9px) color-mix(in srgb, var(--bad) 30%, transparent); }
+#files { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.file { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13.5px; max-width: 100%; }
+.file img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; margin-left: -4px; } .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; } .file small { color: var(--soft); white-space: nowrap; }
+#queue { margin: 0 max(20px, calc(50% - 390px)) 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 14px; max-height: 26vh; overflow-y: auto; }
+.qhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .qhead span { color: var(--soft); flex: 1; }
+#queue ol { margin: 6px 0 0; padding-left: 22px; } #queue li { padding: 3px 0; position: relative; padding-right: 36px; } #queue li > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #queue li small { color: var(--soft); } #queue li .icon { position: absolute; right: 0; top: 0; }
+.sent { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .sent img { max-width: 180px; max-height: 140px; border-radius: 8px; } .sent span { font-size: 13px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+body.drop #composer { outline: 2px dashed var(--accent); outline-offset: -6px; }
 #hint { margin: 6px 0 0; font-size: 13px; color: var(--soft); min-height: 1.6em; }
 #chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-radius: 99px; padding: 4px 13px; font-size: 14px; }
@@ -125,7 +137,7 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
   #side { position: fixed; inset: 0 15% 0 0; z-index: 5; transform: translateX(-101%); visibility: hidden; transition: transform .18s, visibility .18s; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0); }
   #side.open { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .4); }
   .only-narrow { display: block; } #top { padding: 8px 12px; } #log { padding: 16px 14px; } #composer { padding-left: 14px; padding-right: 14px; }
-  #pending { margin: 0 14px 10px; } .sess .del { opacity: 1; } #text, input, select { font-size: 16px; } .level { font-size: 0; gap: 0; } .level select { width: 128px; }
+  #pending, #queue { margin: 0 14px 10px; } .sess .del { opacity: 1; } #text, input, select { font-size: 16px; } .level { font-size: 0; gap: 0; } .level select { width: 128px; }
   button, .chip { min-height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

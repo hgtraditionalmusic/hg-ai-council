@@ -1,17 +1,20 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app as electron, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerSaveBlocker, safeStorage, shell } from 'electron';
+import { app as electron, BrowserWindow, Menu, utilityProcess, Tray, dialog, ipcMain, nativeImage, powerSaveBlocker, safeStorage, shell } from 'electron';
 import fs from 'node:fs';
 import { AGENTS } from '../core/agents.js';
 import { App } from '../core/app.js';
 import { childEnv } from '../core/platform.js';
 import { Server } from '../core/server.js';
 import { Telegram } from '../core/telegram.js';
+import { openMedia, registerMedia } from './media.js';
+import { viewPage } from './viewer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(here, '..', '..', 'ui', 'icon.png');
 
+registerMedia();
 if (!electron.requestSingleInstanceLock()) electron.quit();
 else electron.whenReady().then(main).catch((e) => { dialog.showErrorBox('HG Hội Đồng AI không mở được', e.stack || String(e)); electron.exit(1); });
 
@@ -27,9 +30,15 @@ function secrets(dir) {
   };
 }
 
+// Bản đóng gói khoá không cho chạy Electron như Node, nên dùng utilityProcess thay cho fork.
+function startSpeech(file) {
+  const c = utilityProcess.fork(file, [], { serviceName: 'HG nhận giọng nói' });
+  return { send: (m) => c.postMessage(m), onMessage: (f) => c.on('message', f), onExit: (f) => c.on('exit', f), kill: () => c.kill() };
+}
+
 async function main() {
   const dataDir = path.join(electron.getPath('userData'), 'du-lieu');
-  const app = new App({ dataDir, workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
+  const app = new App({ dataDir, viewPage, openMedia, startSpeech, workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
   const telegram = new Telegram(app, { secrets: secrets(dataDir) });
 
   let blocker = null;
@@ -62,13 +71,17 @@ async function main() {
     await win.webContents.session.cookies.set({ url, name: 'hg', value: server.token, httpOnly: true, sameSite: 'strict' });
     win.webContents.setWindowOpenHandler(({ url: u }) => { if (u.startsWith('https://')) shell.openExternal(u); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e, u) => { if (new URL(u).origin !== new URL(url).origin) e.preventDefault(); });
-    win.webContents.session.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+    // Chỉ cho giao diện của chính ứng dụng dùng micro. Camera và quyền khác đều bị từ chối.
+    const own = new URL(url).origin;
+    const mic = (w, p, origin, types) => w === win?.webContents && p === 'media' && new URL(origin).origin === own && !types.includes('video');
+    win.webContents.session.setPermissionRequestHandler((w, p, cb, d) => cb(mic(w, p, d.requestingUrl || url, d.mediaTypes || [])));
+    win.webContents.session.setPermissionCheckHandler((w, p, origin, d) => mic(w, p, origin || url, [d?.mediaType].filter(Boolean)));
     win.on('close', (e) => {
       // Đang cho điện thoại điều khiển thì đóng cửa sổ chỉ thu xuống khay.
       const stay = app.settings.remote.enabled || app.settings.telegram.enabled || app.jobs.size > 0;
       if (!quitting && stay) { e.preventDefault(); win.hide(); }
     });
-    win.on('closed', () => { win = null; });
+    win.on('closed', () => { win = null; electron.quit(); });
     await win.loadURL(url);
   };
 
@@ -90,7 +103,8 @@ async function main() {
 
   electron.on('second-instance', open);
   electron.on('activate', open);
-  electron.on('window-all-closed', () => electron.quit());
+  // Cửa sổ ẩn dùng để xem trang web đóng lại thì không được kéo theo cả ứng dụng.
+  electron.on('window-all-closed', () => {});
   electron.on('before-quit', () => { quitting = true; telegram.stop(); app.close(); server.stop(); });
   if (!process.argv.includes('--an')) await open();
 }

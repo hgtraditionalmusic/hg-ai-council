@@ -5,9 +5,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SKIP_DIRS = ['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', '.cache', 'target'];
+export const SKIP_DIRS = ['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', '.cache', 'target'];
 // Tệp chứa bí mật không được sao vào kho và không xuất hiện trong bản so sánh gửi cho AI khác.
 const SKIP_FILES = ['.env', '.env.*', '*.pem', '*.key', '*.pfx', '*.p12', 'id_rsa*', 'id_ed25519*'];
+export const isSecret = (name) => /^\.env(\..*)?$|\.(pem|key|pfx|p12)$|^id_(rsa|ed25519)/i.test(name);
 const MAX_FILES = 20_000;
 const MAX_BYTES = 400 * 1024 * 1024;
 

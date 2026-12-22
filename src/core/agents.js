@@ -4,6 +4,9 @@
 //   read : chỉ đọc và trả lời
 //   work : được sửa trong thư mục dự án
 //   full : toàn quyền trên máy
+//
+// dirs: thư mục ngoài dự án mà AI được đọc thêm (ảnh chụp trang web do ứng dụng tạo).
+// discuss, work: nói cho cả nhóm biết AI này làm được gì, để không ai phản đối chỉ vì đoán sai về quyền của nhau.
 import { StringDecoder } from 'node:string_decoder';
 
 const short = (v, n = 160) => {
@@ -14,11 +17,14 @@ const short = (v, n = 160) => {
 
 const claude = {
   bin: 'claude',
-  args({ level, model, resume }) {
+  discuss: 'đọc tệp và ảnh, tìm web, đọc chữ của trang web; không chạy lệnh',
+  work: 'sửa tệp, chạy lệnh, dùng mạng',
+  args({ level, model, resume, dirs = [] }) {
     const a = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (level === 'read') a.push('--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
     if (level === 'work') a.push('--strict-mcp-config', '--permission-mode', 'auto', '--permission-prompts', 'none');
     if (level === 'full') a.push('--permission-mode', 'bypassPermissions');
+    for (const d of dirs) a.push('--add-dir', d);
     if (model) a.push('--model', model);
     if (resume) a.push('--resume', resume);
     return a;
@@ -49,9 +55,13 @@ const claude = {
 
 const codex = {
   bin: 'codex',
+  discuss: 'đọc tệp và ảnh, chạy lệnh chỉ đọc, tìm web',
+  work: 'sửa tệp trong thư mục, chạy lệnh trong sandbox, dùng mạng',
   args({ level, model, resume }) {
     const sandbox = { read: 'read-only', work: 'workspace-write', full: 'danger-full-access' }[level];
     const a = ['exec', '--json', '--skip-git-repo-check', '--sandbox', sandbox];
+    // Mặc định sandbox của Codex chặn mạng, nên không cài được gói hay gọi được trang web khi làm việc.
+    if (level === 'work') a.push('-c', 'sandbox_workspace_write.network_access=true');
     if (model) a.push('--model', model);
     if (resume) a.push('resume', resume);
     a.push('-');
@@ -90,12 +100,15 @@ function errorText(err) {
 
 const agy = {
   bin: 'agy',
-  args({ level, model, resume }) {
+  discuss: 'đọc tệp và ảnh, tìm web; không chạy lệnh, không mở trình duyệt',
+  work: 'sửa tệp, chạy lệnh, dùng mạng',
+  args({ level, model, resume, dirs = [] }) {
     // Không dùng -p: có -p thì agy bỏ qua stdin.
     const a = ['--output-format', 'stream-json'];
     if (level === 'read') a.push('--mode', 'plan', '--sandbox');
     if (level === 'work') a.push('--mode', 'auto');
     if (level === 'full') a.push('--dangerously-skip-permissions');
+    for (const d of dirs) a.push('--add-dir', d);
     if (model) a.push('--model', model);
     if (resume) a.push('--conversation', resume);
     return a;
@@ -127,6 +140,10 @@ const agy = {
 // Hermes không có sandbox theo thư mục: mức "work" chỉ dựa vào cơ chế hỏi duyệt lệnh nguy hiểm của chính Hermes.
 const hermes = {
   bin: 'hermes',
+  // Bộ công cụ tệp của Hermes không tách riêng được phần chỉ đọc, nên lúc bàn bạc ứng dụng gửi kèm nội dung tệp.
+  readsFiles: false,
+  discuss: 'tìm web, đọc nội dung ứng dụng gửi kèm; không tự mở tệp hay ảnh',
+  work: 'sửa tệp, chạy lệnh, dùng mạng',
   args({ level, model, resume }) {
     const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool'];
     if (level === 'read') a.push('--toolsets', 'web');

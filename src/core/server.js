@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { AGENT_IDS } from './agents.js';
 import { publicSession, UserError } from './app.js';
+import { fromInt16 } from './speech.js';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 };
 const PAIR_MS = 5 * 60_000;
@@ -159,11 +160,27 @@ export class Server {
       const who = this.#identify(req);
       if (!who) return send(401, { error: 'Thiết bị chưa được ghép đôi.' });
       if (req.method === 'GET' && pathname === '/api/events') return this.#stream(req, res, who);
+      const file = /^\/api\/sessions\/([\w-]+)\/files(?:\/(\w+))?$/.exec(pathname);
+      if (file && req.method === 'GET') return this.#picture(res, file[1], file[2]);
+      if (file && req.method === 'POST') return send(200, await this.app.attach(file[1], decodeURIComponent(req.headers['x-name'] || ''), req));
+      if (req.method === 'POST' && pathname === '/api/speech') {
+        const pcm = await raw(req, 20 * 60 * 32_000);
+        return send(200, { text: await this.app.speech.transcribe(fromInt16(pcm), this.app.settings.speechLanguage) });
+      }
       return send(200, (await this.#api(req, pathname, who)) ?? { ok: true });
     } catch (e) {
       if (!(e instanceof UserError)) console.error(e);
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Lỗi trong ứng dụng: ${e.message}` });
     }
+  }
+
+  // Chỉ trả ảnh để xem thử. Loại khác không trả, để tệp gửi lên không chạy được trong giao diện.
+  #picture(res, sessionId, fileId) {
+    const f = this.app.session(sessionId).files?.[fileId];
+    const type = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' }[f && path.extname(f.name).toLowerCase()];
+    if (!type || !fs.existsSync(f.path)) { res.writeHead(404, HEADERS); return res.end(); }
+    res.writeHead(200, { ...HEADERS, 'Content-Type': type });
+    return fs.createReadStream(f.path).pipe(res);
   }
 
   #stream(req, res, who) {
@@ -183,12 +200,14 @@ export class Server {
     const localOnly = () => { if (remote) throw new UserError('Việc này chỉ làm được trên máy tính.'); };
 
     switch (route) {
-      case 'GET state': return { local: who.local, sessions: app.list(), agents: app.agents(), settings: this.#settings(who), home: os.homedir() };
+      case 'GET state': return { local: who.local, sessions: app.list(), agents: app.agents(), settings: this.#settings(who), speech: app.speech.status, home: os.homedir() };
       case 'POST sessions':
         if (remote && data.folder && !app.settings.folders.includes(data.folder)) throw new UserError('Từ điện thoại chỉ mở được các thư mục đã dùng trên máy tính.');
         return { id: app.createSession(data.folder || '').id };
       case 'GET sessions/:id': return publicSession(app.session(id));
       case 'POST sessions/:id/send': return app.send(id, { ...data, remote });
+      case 'POST sessions/:id/unqueue': return app.unqueue(id, data.itemId);
+      case 'POST sessions/:id/resume': return app.resumeQueue(id);
       case 'POST sessions/:id/stop': return app.stop(id);
       case 'POST sessions/:id/approve': return app.approve(id, { remote });
       case 'POST sessions/:id/reject': return app.reject(id);
@@ -198,6 +217,7 @@ export class Server {
         if (data.level === 'full') localOnly();
         return app.setLevel(id, data.level);
       case 'POST agents/:id/test': return app.test(id);
+      case 'POST speech-install': app.speech.install(); return null;
       case 'POST settings': localOnly(); return this.#saveSettings(data);
       case 'POST pair-code': {
         localOnly();
@@ -237,6 +257,7 @@ export class Server {
     if (Array.isArray(d.team)) s.team = ids(d.team);
     if (AGENT_IDS.includes(d.lead)) s.lead = d.lead;
     if (['ky', 'nhanh'].includes(d.depth)) s.depth = d.depth;
+    if (['vi', 'en'].includes(d.speechLanguage)) s.speechLanguage = d.speechLanguage;
     for (const k of ['autoExecute', 'hermesReserve', 'keepAwake', 'startAtLogin']) if (typeof d[k] === 'boolean') s[k] = d[k];
     if (d.models && typeof d.models === 'object') {
       for (const id of AGENT_IDS) {
@@ -274,17 +295,22 @@ function listen(server, port, host) {
   });
 }
 
-async function body(req) {
+async function raw(req, max) {
   const chunks = [];
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw new UserError('Dữ liệu gửi lên quá lớn.');
+    if (size > max) throw new UserError('Dữ liệu gửi lên quá lớn.');
     chunks.push(c);
   }
-  if (!size) return {};
+  return Buffer.concat(chunks);
+}
+
+async function body(req) {
+  const b = await raw(req, 1_000_000);
+  if (!b.length) return {};
   try {
-    const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const v = JSON.parse(b.toString('utf8'));
     return v && typeof v === 'object' ? v : {};
   } catch {
     throw new UserError('Dữ liệu gửi lên không đọc được.');

@@ -102,9 +102,11 @@ const SAFE_ARG = /^[\w\-.,:=/@+]+$/;
 
 // Nội dung người dùng gõ luôn đi qua stdin. Tham số chỉ gồm cờ, tên model và mã phiên,
 // nên mọi ký tự lạ ở đây là dấu hiệu chèn lệnh và bị từ chối.
+// Ngoại lệ duy nhất là đường dẫn đứng sau --add-dir, do ứng dụng tự tạo.
 export function assertSafeArgs(args) {
-  for (const a of args) {
-    if (!SAFE_ARG.test(a)) throw new Error(`Tham số không hợp lệ: ${a}`);
+  for (const [i, a] of args.entries()) {
+    const dir = args[i - 1] === '--add-dir' && path.isAbsolute(a) && !/[%"&^!<>|\r\n]/.test(a);
+    if (!dir && !SAFE_ARG.test(a)) throw new Error(`Tham số không hợp lệ: ${a}`);
   }
 }
 
@@ -113,7 +115,7 @@ export function spawnTool(file, args, { cwd, env }) {
   const options = { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true };
   if (WIN && /\.(cmd|bat)$/i.test(file)) {
     if (/[%"&^!]/.test(file)) throw new Error(`Đường dẫn không hợp lệ: ${file}`);
-    const line = `""${file}" ${args.join(' ')}"`;
+    const line = `""${file}" ${args.map((a) => (SAFE_ARG.test(a) ? a : `"${a}"`)).join(' ')}"`;
     return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line], { ...options, windowsVerbatimArguments: true });
   }
   return spawn(file, args, { ...options, detached: !WIN });

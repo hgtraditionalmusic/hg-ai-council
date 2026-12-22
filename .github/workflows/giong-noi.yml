@@ -1,0 +1,27 @@
+# Đăng bộ nhận giọng nói một lần. Ứng dụng tải từ đây và tự kiểm tra lại SHA-256.
+name: Đăng bộ nhận giọng nói
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  dang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          curl -fsSLO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-turbo.tar.bz2
+          mkdir m && tar xjf sherpa-onnx-whisper-turbo.tar.bz2 -C m --strip-components=1
+          cd m
+          sha256sum -c <<'S'
+          b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126  turbo-tokens.txt
+          20accd02388482eb3a46bd615631adfdc85e1eb2c7db9ea3f02a40ffe6b81547  turbo-decoder.int8.onnx
+          b02dcdf54f348741e93fe732b67d933c8dcb6735655f710640143081db38878b  turbo-encoder.int8.onnx
+          S
+          gzip -n turbo-tokens.txt turbo-decoder.int8.onnx turbo-encoder.int8.onnx
+          curl -fsSL https://raw.githubusercontent.com/openai/whisper/main/LICENSE -o LICENSE-whisper.txt
+          gh release create giong-noi-1 *.gz LICENSE-whisper.txt --latest=false --title "Bộ nhận giọng nói" \
+            --notes "Ứng dụng tự tải khi bấm nút micro lần đầu, không cần tải tay. Mô hình Whisper large-v3-turbo của OpenAI (giấy phép MIT), bản int8 do dự án sherpa-onnx chuyển đổi."
