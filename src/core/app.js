@@ -19,11 +19,12 @@ export class UserError extends Error {}
 const LEVELS = ['read', 'work', 'full'];
 
 export class App extends EventEmitter {
-  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
+  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, patience, workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
     super();
     this.setMaxListeners(100);
     this.store = new Store(dataDir);
     this.run = run;
+    this.patience = patience; // chờ AI chậm thêm bao lâu sau khi đã có AI khác trả lời
     this.viewPage = viewPage; // chỉ có khi chạy bằng ứng dụng, vì cần trình duyệt của Electron
     this.workspaceDir = workspaceDir;
     this.openMedia = openMedia;
@@ -249,11 +250,11 @@ export class App extends EventEmitter {
     }
   }
 
-  async #call(s, agent, prompt, { phase = '', title = '', level, resume = '', dirs = [], signal }) {
+  async #call(s, agent, prompt, { phase = '', title = '', level, resume = '', dirs = [], signal, skip }) {
     const msg = this.#message(s, { role: 'agent', agent, phase, title, status: 'running', tools: [] });
     let last = 0;
-    const res = await this.run({
-      agent, prompt, level, resume, dirs, signal, cwd: s.folder, model: this.settings.models[agent] || '',
+    let res = await this.run({
+      agent, prompt, level, resume, dirs, signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, model: this.settings.models[agent] || '',
       onEvent: (ev) => {
         if (ev.type === 'usage') { this.usage[agent] = { used: ev.used, period: ev.period }; this.emit('event', { type: 'agents' }); return; }
         if (ev.type === 'live') msg.text = ev.text;
@@ -262,6 +263,7 @@ export class App extends EventEmitter {
         if (ev.type === 'tool' || now - last > 150) { last = now; this.#update(s, msg); }
       },
     });
+    if (res.kind === 'cancelled' && !signal.aborted) res = { ...res, kind: 'slow', error: 'Quá chậm nên nhóm đi tiếp, không chờ nữa.' };
     msg.status = res.ok ? 'done' : res.kind === 'cancelled' ? 'cancelled' : 'error';
     if (res.ok) msg.text = res.text;
     else msg.error = res.error;
@@ -335,7 +337,7 @@ export class App extends EventEmitter {
       call: (agent, prompt, opts) => this.#call(s, agent, prompt, { ...opts, dirs: [...material.dirs, ...this.#fileDirs(s)], signal }),
       note: (t, pages) => this.#note(s, t, pages ? { shots: shots(pages) } : {}),
       team, request, context, level, snapshot, material,
-      lead: this.settings.lead, depth: this.settings.depth,
+      patience: this.patience, lead: this.settings.lead, depth: this.settings.depth,
       reserve: this.settings.hermesReserve && findExecutable('hermes') ? ['hermes'] : [],
     });
   }

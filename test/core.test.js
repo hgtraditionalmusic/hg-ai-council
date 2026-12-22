@@ -104,7 +104,7 @@ test('thiếu CLI thì báo rõ, không ném lỗi', async () => {
   assert.equal(r.kind, 'missing');
 });
 
-const newApp = (name) => new App({ dataDir: path.join(env.root, name), run: (o) => runAgent({ ...o, gap: 0 }) });
+const newApp = (name, more = {}) => new App({ ...more, dataDir: path.join(env.root, name), run: (o) => runAgent({ ...o, gap: 0 }) });
 
 test('ra lệnh riêng giữ mạch trò chuyện và kể lại phần AI kia đã nói', async () => {
   const app = newApp('d1');
@@ -193,6 +193,23 @@ test('AI hết lượt thì Hermes vào thay, chủ trì chuyển cho người k
   delete process.env.FAKE_QUOTA;
   assert.match(t.messages.at(-1).text, /Không AI nào trả lời/);
   assert.equal(t.status, 'idle');
+  app.close();
+});
+
+test('AI quá chậm thì nhóm đi tiếp, nhưng vẫn được hỏi khi biểu quyết', async () => {
+  const app = newApp('cham', { patience: 300 });
+  const { id } = app.createSession(env.project);
+  process.env.FAKE_SLOW = 'claude';
+  const f = finished(app);
+  app.send(id, { text: 'câu hỏi: nên chọn gì?', mode: 'council', agents: ['claude', 'codex'] });
+  const s = await f;
+  delete process.env.FAKE_SLOW;
+  const by = (agent, phase) => s.messages.filter((m) => m.agent === agent && m.phase === phase);
+  assert.match(by('claude', 'propose')[0].error, /Quá chậm/);
+  assert.equal(by('codex', 'plan').length, 1); // chủ trì chuyển từ Claude sang Codex
+  assert.equal(by('claude', 'vote')[0].status, 'done');
+  assert.equal(s.messages.at(-1).agreed, true);
+  assert.ok(!s.messages.some((m) => m.agent === 'hermes'));
   app.close();
 });
 

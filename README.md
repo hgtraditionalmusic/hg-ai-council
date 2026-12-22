@@ -55,7 +55,7 @@ Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai 
 
 Bốn bước đầu chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Mỗi AI cũng được cho biết cả nhóm làm được gì. Người đồng ý có thể kèm lời nhắc, và lời nhắc đó được giao cho người làm.
 
- Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+ Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI quá chậm thì vòng đó nhóm đi tiếp, không chờ quá lâu sau khi đã có AI khác trả lời. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
 
 Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mức bàn bạc **Nhanh** để bỏ vòng phản biện.
 

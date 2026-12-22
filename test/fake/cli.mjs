@@ -28,7 +28,7 @@ if (tool === 'agy' && /TỪ CHỐI/.test(prompt) && !args.includes('--conversati
   out({ event: 'result', result: { status: 'SUCCESS', response: '' } });
   process.exit(0);
 }
-if (/NGỦ/.test(prompt)) await new Promise((r) => { setTimeout(r, 60_000); });
+if (/NGỦ/.test(prompt) || (process.env.FAKE_SLOW === tool && /vòng đề xuất|vòng phản biện/.test(prompt))) await new Promise((r) => { setTimeout(r, 60_000); });
 
 if (tool === 'claude') {
   out({ type: 'system', subtype: 'init', session_id: 'claude-1' });
