@@ -1,0 +1,184 @@
+// Mỗi AI được mô tả bằng: chạy lệnh nào, tham số gì, và cách đọc luồng JSON trả về.
+//
+// Mức quyền (level):
+//   read : chỉ đọc và trả lời
+//   work : được sửa trong thư mục dự án
+//   full : toàn quyền trên máy
+import { StringDecoder } from 'node:string_decoder';
+
+const short = (v, n = 160) => {
+  const s = typeof v === 'string' ? v : JSON.stringify(v ?? '');
+  const one = s.replace(/\s+/g, ' ').trim();
+  return one.length > n ? `${one.slice(0, n)}…` : one;
+};
+
+const claude = {
+  bin: 'claude',
+  args({ level, model, resume }) {
+    const a = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
+    if (level === 'read') a.push('--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
+    if (level === 'work') a.push('--strict-mcp-config', '--permission-mode', 'auto', '--permission-prompts', 'none');
+    if (level === 'full') a.push('--permission-mode', 'bypassPermissions');
+    if (model) a.push('--model', model);
+    if (resume) a.push('--resume', resume);
+    return a;
+  },
+  stdin: (prompt) => prompt,
+  parse(e) {
+    if (e.type === 'system' && e.subtype === 'init') return [{ type: 'session', id: e.session_id }];
+    if (e.type === 'stream_event' && !e.parent_tool_use_id && e.event?.delta?.type === 'text_delta') {
+      return [{ type: 'delta', text: e.event.delta.text }];
+    }
+    if (e.type === 'assistant') {
+      return (e.message?.content || [])
+        .filter((b) => b.type === 'tool_use')
+        .map((b) => ({ type: 'tool', text: `${b.name}: ${short(b.input?.command || b.input?.file_path || b.input?.pattern || b.input?.query || b.input)}` }));
+    }
+    if (e.type === 'rate_limit_event') {
+      const r = e.rate_limit_info || {};
+      return typeof r.utilization === 'number' ? [{ type: 'usage', used: r.utilization, period: r.rateLimitType || '' }] : [];
+    }
+    if (e.type === 'result') {
+      return e.is_error
+        ? [{ type: 'error', message: e.result || (e.errors || []).join('; ') || e.subtype }]
+        : [{ type: 'final', text: e.result ?? '' }];
+    }
+    return [];
+  },
+};
+
+const codex = {
+  bin: 'codex',
+  args({ level, model, resume }) {
+    const sandbox = { read: 'read-only', work: 'workspace-write', full: 'danger-full-access' }[level];
+    const a = ['exec', '--json', '--skip-git-repo-check', '--sandbox', sandbox];
+    if (model) a.push('--model', model);
+    if (resume) a.push('resume', resume);
+    a.push('-');
+    return a;
+  },
+  stdin: (prompt) => prompt,
+  parse(e) {
+    if (e.type === 'thread.started') return [{ type: 'session', id: e.thread_id }];
+    if (e.type === 'item.started' || e.type === 'item.completed') {
+      const it = e.item || {};
+      if (it.type === 'agent_message' && e.type === 'item.completed') return [{ type: 'block', text: it.text ?? '' }];
+      if (e.type === 'item.started' && it.type === 'command_execution') return [{ type: 'tool', text: `Lệnh: ${short(it.command)}` }];
+      if (e.type === 'item.started' && it.type === 'mcp_tool_call') return [{ type: 'tool', text: `Công cụ: ${short(`${it.server}.${it.tool}`)}` }];
+      if (e.type === 'item.completed' && it.type === 'web_search') return [{ type: 'tool', text: `Tìm web: ${short(it.query)}` }];
+      if (e.type === 'item.completed' && it.type === 'file_change') {
+        return [{ type: 'tool', text: `Sửa tệp: ${short((it.changes || []).map((c) => c.path).join(', '))}` }];
+      }
+    }
+    if (e.type === 'turn.completed') return [{ type: 'final' }];
+    if (e.type === 'turn.failed') return [{ type: 'error', message: errorText(e.error) }];
+    // "error" có thể chỉ là thông báo đang kết nối lại, nên chỉ ghi nhớ chứ chưa coi là hỏng.
+    if (e.type === 'error') return [{ type: 'warning', message: errorText(e) }];
+    return [];
+  },
+};
+
+// Codex bọc lỗi của máy chủ trong một chuỗi JSON lồng nhau.
+function errorText(err) {
+  const raw = err?.message || 'Lỗi không rõ';
+  try {
+    return JSON.parse(raw).error?.message || raw;
+  } catch {
+    return raw;
+  }
+}
+
+const agy = {
+  bin: 'agy',
+  args({ level, model, resume }) {
+    // Không dùng -p: có -p thì agy bỏ qua stdin.
+    const a = ['--output-format', 'stream-json'];
+    if (level === 'read') a.push('--mode', 'plan', '--sandbox');
+    if (level === 'work') a.push('--mode', 'auto');
+    if (level === 'full') a.push('--dangerously-skip-permissions');
+    if (model) a.push('--model', model);
+    if (resume) a.push('--conversation', resume);
+    return a;
+  },
+  stdin: (prompt) => prompt,
+  parse(e) {
+    if (e.event === 'init') return [{ type: 'session', id: e.conversation_id }];
+    if (e.event === 'step_update') {
+      const s = e.step_update || {};
+      if (s.step_type === 'agent_response' && s.text_delta) return [{ type: 'delta', text: s.text_delta, step: s.step_index }];
+      if (s.step_type === 'tool' && s.state === 'DONE') {
+        const failed = s.tool_info?.error ? ' (không được phép hoặc lỗi)' : '';
+        return [{ type: 'tool', text: `${s.tool_name}: ${short(s.tool_info?.parameters)}${failed}` }];
+      }
+    }
+    if (e.event === 'result') {
+      const r = e.result || {};
+      return r.status === 'SUCCESS'
+        ? [{ type: 'final', text: r.response ?? '' }]
+        : [{ type: 'error', message: short(r.error?.message || r.error || r.status || 'Lỗi không rõ', 600) }];
+    }
+    return [];
+  },
+};
+
+// Hermes không có sandbox theo thư mục: mức "work" chỉ dựa vào cơ chế hỏi duyệt lệnh nguy hiểm của chính Hermes.
+const hermes = {
+  bin: 'hermes',
+  args({ level, model, resume }) {
+    const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool'];
+    if (level === 'read') a.push('--toolsets', 'web');
+    if (level === 'full') a.push('--yolo');
+    if (model) a.push('--model', model);
+    if (resume) a.push('--resume', resume);
+    return a;
+  },
+  stdin: (prompt) => prompt,
+  parse(e) {
+    if (e.type === 'system' && e.session_id) return [{ type: 'session', id: e.session_id }];
+    if (e.type === 'text') return [{ type: 'delta', text: e.text ?? e.delta ?? e.content ?? '' }];
+    if (e.type === 'tool_use') return [{ type: 'tool', text: `${e.name}: ${short(e.input)}` }];
+    if (e.type === 'result') {
+      const out = e.session_id ? [{ type: 'session', id: e.session_id }] : [];
+      out.push(e.exit_code === 0 && !e.error
+        ? { type: 'final', text: e.text ?? '' }
+        : { type: 'error', message: short(e.error?.message || e.error || e.text || `Thoát với mã ${e.exit_code}`, 600) });
+      return out;
+    }
+    return [];
+  },
+};
+
+export const AGENTS = {
+  claude: { name: 'Claude', cli: claude, worker: true, login: 'claude', install: 'https://code.claude.com/docs/en/setup' },
+  codex: { name: 'Codex', cli: codex, worker: true, login: 'codex login', install: 'https://developers.openai.com/codex/cli' },
+  antigravity: { name: 'Antigravity', cli: agy, worker: true, login: 'agy', install: 'https://antigravity.google/docs/cli' },
+  hermes: { name: 'Hermes', cli: hermes, worker: true, login: 'hermes setup', install: 'https://hermes-agent.nousresearch.com/docs' },
+  chatgpt: {
+    name: 'ChatGPT', cli: codex, worker: false, login: 'codex login', install: 'https://developers.openai.com/codex/cli',
+    persona: 'Bạn là ChatGPT, đang trò chuyện để tư vấn và trả lời. Bạn không sửa tệp và không chạy lệnh làm thay đổi máy.',
+  },
+  gemini: {
+    name: 'Gemini', cli: agy, worker: false, login: 'agy', install: 'https://antigravity.google/docs/cli',
+    persona: 'Bạn là Gemini, đang trò chuyện để tư vấn và trả lời. Bạn không sửa tệp và không chạy lệnh làm thay đổi máy.',
+  },
+};
+
+export const AGENT_IDS = Object.keys(AGENTS);
+
+// Tách dòng JSON từ luồng byte. Chữ tiếng Việt nhiều byte có thể bị cắt giữa hai gói nên phải dùng StringDecoder.
+export function lineReader(onLine) {
+  const decoder = new StringDecoder('utf8');
+  let buffer = '';
+  const flush = () => {
+    let i;
+    while ((i = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, i).trim();
+      buffer = buffer.slice(i + 1);
+      if (line) onLine(line);
+    }
+  };
+  return {
+    push(chunk) { buffer += decoder.write(chunk); flush(); },
+    end() { buffer += `${decoder.end()}\n`; flush(); },
+  };
+}

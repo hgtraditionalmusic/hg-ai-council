@@ -1,0 +1,118 @@
+// Chạy một lượt của một AI và trả về kết quả thống nhất, không bao giờ ném lỗi ra ngoài.
+import { AGENTS, lineReader } from './agents.js';
+import { childEnv, findExecutable, killTree, spawnTool } from './platform.js';
+
+// Hai bản Codex khởi động cùng lúc giẫm chân nhau khi cài skill hệ thống trên Windows,
+// nên các lượt dùng chung một CLI được mở cách nhau một khoảng.
+const GAP_MS = 2500;
+const nextStart = new Map();
+export async function startGate(bin, signal, gap = GAP_MS) {
+  const now = Date.now();
+  const at = Math.max(now, nextStart.get(bin) || 0);
+  nextStart.set(bin, at + gap);
+  if (at === now || signal?.aborted) return;
+  await new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, at - now);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+const HINTS = {
+  missing: (a) => `Chưa tìm thấy lệnh "${a.cli.bin}" trên máy. Cài ${a.name} theo hướng dẫn: ${a.install}`,
+  auth: (a) => `${a.name} chưa đăng nhập. Mở terminal, chạy "${a.login}" một lần rồi thử lại.`,
+  quota: (a) => `${a.name} đã hết lượt dùng của gói.`,
+};
+
+export function classify(message) {
+  const m = String(message || '');
+  if (/not logged in|please run \/login|authentication required|unauthori[sz]ed|invalid api key|401\b|log ?in again|token.*(expired|revoked)/i.test(m)) return 'auth';
+  if (/usage limit|rate.?limit|quota|limit reached|hit your .*limit|RESOURCE_EXHAUSTED|429\b|out of credits/i.test(m)) return 'quota';
+  return 'failed';
+}
+
+export async function runAgent({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
+  const agent = AGENTS[id];
+  const started = Date.now();
+  const fail = (kind, message, extra = {}) => ({ ok: false, kind, error: message, text: '', ms: Date.now() - started, ...extra });
+
+  if (signal?.aborted) return fail('cancelled', 'Đã dừng.');
+  const file = find(agent.cli.bin);
+  if (!file) return fail('missing', HINTS.missing(agent));
+  await startGate(agent.cli.bin, signal, gap);
+  if (signal?.aborted) return fail('cancelled', 'Đã dừng.');
+
+  return new Promise((resolve) => {
+    let child;
+    try {
+      // ChatGPT và Gemini chỉ tư vấn, nên không bao giờ được chạy cao hơn mức đọc.
+      const safeLevel = agent.worker ? level : 'read';
+      child = spawnTool(file, agent.cli.args({ level: safeLevel, model, resume }), { cwd, env: childEnv() });
+    } catch (e) {
+      resolve(fail('failed', e.message));
+      return;
+    }
+
+    let sessionId = resume || '';
+    let live = '';
+    let liveStep;
+    let block = null;
+    let final = null;
+    let error = null;
+    let warning = '';
+    let stray = '';
+    let stderr = '';
+    let stopped = null;
+    let settled = false;
+
+    const handle = (ev) => {
+      if (ev.type === 'session' && ev.id) sessionId = ev.id;
+      else if (ev.type === 'delta') {
+        // Mỗi bước trả lời là một đoạn riêng. Chỉ đoạn cuối là câu trả lời.
+        if (ev.step !== undefined && ev.step !== liveStep) { live = ''; liveStep = ev.step; }
+        live += ev.text;
+        onEvent({ type: 'live', text: live });
+      } else if (ev.type === 'block') { block = ev.text; onEvent({ type: 'live', text: block }); }
+      else if (ev.type === 'tool') { live = ''; onEvent({ type: 'tool', text: ev.text }); }
+      else if (ev.type === 'final') final = ev.text ?? block ?? '';
+      else if (ev.type === 'error') error = ev.message;
+      else if (ev.type === 'usage') onEvent(ev);
+      else if (ev.type === 'warning') warning = ev.message;
+    };
+
+    const out = lineReader((line) => {
+      let e;
+      try { e = JSON.parse(line); } catch { stray = `${stray}\n${line}`.slice(-2000); return; }
+      if (e && typeof e === 'object') agent.cli.parse(e).forEach(handle);
+    });
+
+    const stop = (why) => { if (!stopped) { stopped = why; killTree(child); } };
+    const onAbort = () => stop('cancelled');
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => stop('timeout'), timeoutMs);
+
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      out.end();
+      if (stopped === 'cancelled') return resolve(fail('cancelled', 'Đã dừng.', { sessionId }));
+      if (stopped === 'timeout') return resolve(fail('timeout', `${agent.name} chạy quá ${Math.round(timeoutMs / 60_000)} phút nên đã bị dừng.`, { sessionId }));
+      if (final !== null && !error && final.trim()) {
+        return resolve({ ok: true, text: final.trim(), sessionId, ms: Date.now() - started });
+      }
+      const detail = (error || warning || stderr.trim() || stray.trim() || (code === 0 ? 'Không có câu trả lời.' : `Thoát với mã ${code}.`)).slice(-1200);
+      const kind = classify(detail);
+      const hint = HINTS[kind]?.(agent);
+      return resolve(fail(kind, hint ? `${hint}\n\nChi tiết: ${detail}` : detail, { sessionId }));
+    };
+
+    child.on('error', (e) => { stderr += e.message; finish(-1); });
+    child.on('close', finish);
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => { stderr = (stderr + d.toString('utf8')).slice(-4000); });
+    child.stdin.on('error', () => { /* CLI thoát sớm, lỗi thật sẽ nằm ở stderr */ });
+    child.stdin.end(agent.cli.stdin(prompt));
+  });
+}

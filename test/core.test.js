@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { AGENTS, AGENT_IDS, lineReader } from '../src/core/agents.js';
+import { App } from '../src/core/app.js';
+import { overlaps, validatePlan } from '../src/core/council.js';
+import { extractJson } from '../src/core/json.js';
+import { assertSafeArgs, childEnv, findExecutable } from '../src/core/platform.js';
+import { classify, runAgent } from '../src/core/runner.js';
+import { finished, setup } from './fake/setup.js';
+
+const env = setup();
+const BIN = [env.bin];
+const find = (n) => findExecutable(n, BIN);
+const quick = (o) => runAgent({ ...o, find, gap: 0 });
+
+test('lineReader ghép đúng chữ tiếng Việt dù bị cắt ở mọi vị trí', () => {
+  const bytes = Buffer.from('{"a":"Đường về quê hương"}\n{"b":"ợ"}');
+  for (let cut = 0; cut <= bytes.length; cut++) {
+    const got = [];
+    const r = lineReader((l) => got.push(l));
+    r.push(bytes.subarray(0, cut)); r.push(bytes.subarray(cut)); r.end();
+    assert.deepEqual(got, ['{"a":"Đường về quê hương"}', '{"b":"ợ"}']);
+  }
+});
+
+test('extractJson tìm được JSON lẫn trong lời dẫn', () => {
+  assert.deepEqual(extractJson('Xin {chào} ```json\n{"a":"} \\" {","b":{"c":1}}\n``` hết'), { a: '} " {', b: { c: 1 } });
+  assert.equal(extractJson('không có { gì'), null);
+  assert.equal(extractJson(''), null);
+});
+
+test('tham số lạ bị từ chối, không lọt vào dòng lệnh', () => {
+  for (const bad of ['a b', 'a&b', '%PATH%', '"x"', 'a|b', '$(x)', '', 'a\nb', '^']) assert.throws(() => assertSafeArgs([bad]), bad);
+  for (const id of AGENT_IDS) for (const level of ['read', 'work', 'full']) assertSafeArgs(AGENTS[id].cli.args({ level, model: 'gpt-6-astra', resume: 'abc-1' }));
+});
+
+test('khoá API trả phí không được chuyển cho CLI', () => {
+  assert.equal(childEnv({ ANTHROPIC_API_KEY: 'x', openai_api_key: 'y', PATH: '/bin' }).ANTHROPIC_API_KEY, undefined);
+  assert.equal(childEnv({ openai_api_key: 'y', PATH: '/bin' }).openai_api_key, undefined);
+});
+
+test('validatePlan bắt vòng lặp, việc trùng và AI không nhận việc', () => {
+  const t = (id, deps = [], agent = 'claude') => ({ id, agent, instructions: 'x', depends_on: deps });
+  const check = (tasks) => validatePlan({ plan: 'p', tasks }, ['claude']);
+  assert.equal(check([t('a'), t('b', ['a'])]), '');
+  assert.match(check([t('a', ['b']), t('b', ['a'])]), /vòng tròn/);
+  assert.match(check([t('a'), t('a')]), /trùng/);
+  assert.match(check([t('a', [], 'gemini')]), /không nhận/);
+  assert.match(check([t('a', ['z'])]), /không có/);
+  assert.match(validatePlan({ tasks: [] }, []), /plan/);
+});
+
+test('overlaps đối xứng và nhận ra thư mục cha', () => {
+  const cases = [[['a/b.txt'], ['a'], true], [['a.txt'], ['b.txt'], false], [['src\\x'], ['src/x/y'], true], [[], ['b'], true], [['src/**'], ['src/k'], true], [['ab'], ['a'], false], [['.'], ['z'], true]];
+  for (const [a, b, want] of cases) { assert.equal(overlaps(a, b), want, `${a} ${b}`); assert.equal(overlaps(b, a), want); }
+});
+
+test('phân loại lỗi', () => {
+  assert.equal(classify("You've hit your weekly limit"), 'quota');
+  assert.equal(classify('Not logged in. Run codex login'), 'auth');
+  assert.equal(classify('boom'), 'failed');
+});
+
+test('gọi được cả sáu AI, prompt tiếng Việt đi nguyên vẹn', async () => {
+  for (const agent of AGENT_IDS) {
+    const prompt = 'Câu "khó" & %PATH% | `x`\nđường về';
+    const r = await quick({ agent, prompt, cwd: env.project });
+    assert.ok(r.ok, `${agent}: ${r.error}`);
+    assert.ok(r.text.endsWith(prompt), r.text);
+    assert.ok(r.sessionId);
+  }
+  assert.ok(env.calls().every((c) => c.paid === ''));
+});
+
+test('ChatGPT và Gemini không bao giờ chạy quá mức đọc', async () => {
+  for (const agent of ['chatgpt', 'gemini']) await quick({ agent, prompt: 'x', cwd: env.project, level: 'full' });
+  const [a, b] = env.calls().slice(-2);
+  assert.ok(a.args.includes('read-only'));
+  assert.ok(b.args.includes('plan') && !b.args.includes('--dangerously-skip-permissions'));
+});
+
+test('bấm dừng thì tiến trình thoát ngay', async () => {
+  const c = new AbortController();
+  const at = Date.now();
+  setTimeout(() => c.abort(), 700);
+  const r = await quick({ agent: 'claude', prompt: 'NGỦ', cwd: env.project, signal: c.signal });
+  assert.equal(r.kind, 'cancelled');
+  assert.ok(Date.now() - at < 8000);
+});
+
+test('thiếu CLI thì báo rõ, không ném lỗi', async () => {
+  const r = await runAgent({ agent: 'codex', prompt: 'x', cwd: env.project, find: () => null });
+  assert.equal(r.kind, 'missing');
+});
+
+const newApp = (name) => new App({ dataDir: path.join(env.root, name), run: (o) => runAgent({ ...o, gap: 0 }) });
+
+test('ra lệnh riêng giữ mạch trò chuyện và kể lại phần AI kia đã nói', async () => {
+  const app = newApp('d1');
+  const { id } = app.createSession(env.project);
+  const ask = async (text, agents) => { const f = finished(app); app.send(id, { text, agents }); await f; };
+  await ask('câu một', ['claude']);
+  await ask('câu hai', ['codex']);
+  await ask('câu ba', ['claude']);
+  const [, second, third] = env.calls().slice(-3);
+  assert.match(second.prompt, /Người dùng: câu một[\s\S]*Claude: claude trả lời[\s\S]*câu hai$/);
+  assert.ok(third.args.includes('--resume') && third.args.includes('claude-1'));
+  assert.match(third.prompt, /Codex: codex trả lời/);
+  assert.doesNotMatch(third.prompt, /Người dùng: câu ba/);
+  assert.equal(app.agents().find((a) => a.id === 'claude').usage.used, 0.94);
+  app.close();
+});
+
+test('làm việc chung: thống nhất, chia việc, kiểm tra, hoàn tác', async () => {
+  const app = newApp('d2');
+  fs.writeFileSync(path.join(env.project, '0.txt'), 'bản gốc\n');
+  const { id } = app.createSession(env.project);
+  let f = finished(app);
+  app.send(id, { text: 'hãy tạo hai tệp', mode: 'council', agents: ['claude', 'codex', 'antigravity'] });
+  const s = await f;
+  const report = s.messages.at(-1);
+  assert.equal(report.kind, 'report', JSON.stringify(s.messages.slice(-3)));
+  assert.equal(report.ok, true);
+  assert.equal(report.reviewer, 'antigravity');
+  assert.equal(report.independent, true);
+  assert.deepEqual(report.files.map((x) => `${x.status} ${x.path}`), ['M 0.txt', 'A 1.txt']);
+  // Trước khi thống nhất chỉ được đọc
+  const early = s.messages.findIndex((m) => m.kind === 'plan');
+  assert.ok(early > 0 && s.messages.slice(0, early).every((m) => m.phase !== 'task'));
+  fs.writeFileSync(path.join(env.project, '1.txt'), 'anh sửa tiếp');
+  await app.undo(id, report.id);
+  assert.equal(fs.readFileSync(path.join(env.project, '0.txt'), 'utf8'), 'bản gốc\n');
+  assert.equal(fs.readFileSync(path.join(env.project, '1.txt'), 'utf8'), 'anh sửa tiếp');
+  assert.match(app.session(id).messages.at(-1).text, /Giữ nguyên 1 tệp/);
+  app.close();
+});
+
+test('còn phản đối thì không tự làm, duyệt rồi mới làm', async () => {
+  const app = newApp('d3');
+  const { id } = app.createSession(env.project);
+  process.env.FAKE_AGREE = 'no';
+  let f = finished(app);
+  app.send(id, { text: 'tạo tệp', mode: 'council', agents: ['claude', 'codex'] });
+  let s = await f;
+  delete process.env.FAKE_AGREE;
+  assert.equal(s.status, 'waiting');
+  assert.ok(s.messages.every((m) => m.phase !== 'task'));
+  f = finished(app);
+  app.approve(id);
+  s = await f;
+  assert.equal(s.messages.at(-1).kind, 'report');
+  assert.equal(s.pending, null);
+  app.close();
+});
+
+test('câu hỏi thì chỉ trả lời, không chia việc', async () => {
+  const app = newApp('d4');
+  const { id } = app.createSession(env.project);
+  const f = finished(app);
+  app.send(id, { text: 'một câu hỏi', mode: 'council', agents: ['claude', 'codex'] });
+  const s = await f;
+  assert.equal(s.messages.at(-1).kind, 'plan');
+  assert.equal(s.status, 'idle');
+  app.close();
+});
+
+test('AI hết lượt thì Hermes vào thay, chủ trì chuyển cho người khác', async () => {
+  const app = newApp('d5');
+  const { id } = app.createSession(env.project);
+  process.env.FAKE_QUOTA = 'claude';
+  const f = finished(app);
+  app.send(id, { text: 'tạo tệp', mode: 'council', agents: ['claude', 'codex'] });
+  const s = await f;
+  assert.ok(s.messages.some((m) => m.agent === 'hermes' && m.status === 'done'));
+  assert.equal(s.messages.at(-1).kind, 'report', s.messages.at(-1).text);
+  // Mọi AI đều hỏng thì báo lỗi chứ không treo
+  process.env.FAKE_QUOTA = 'claude,codex,agy';
+  app.settings.hermesReserve = false;
+  const g = finished(app);
+  app.send(id, { text: 'tạo tệp', mode: 'council', agents: ['claude', 'codex'] });
+  const t = await g;
+  delete process.env.FAKE_QUOTA;
+  assert.match(t.messages.at(-1).text, /Không AI nào trả lời/);
+  assert.equal(t.status, 'idle');
+  app.close();
+});
+
+test('hai phiên không cùng sửa một thư mục, lệnh từ xa không có toàn quyền', async () => {
+  const app = newApp('d6');
+  const a = app.createSession(env.project).id;
+  fs.mkdirSync(path.join(env.project, 'con'), { recursive: true });
+  const b = app.createSession(path.join(env.project, 'con')).id;
+  const f = finished(app);
+  app.send(a, { text: 'NGỦ', agents: ['claude'] });
+  assert.throws(() => app.send(b, { text: 'x', agents: ['codex'] }), /Một phiên khác/);
+  assert.throws(() => app.send(a, { text: 'x', agents: ['codex'] }), /đang chạy/);
+  app.stop(a);
+  await f;
+  app.setLevel(b, 'full');
+  const g = finished(app);
+  app.send(b, { text: 'x', agents: ['claude'], remote: true });
+  await g;
+  assert.ok(!env.calls().at(-1).args.includes('bypassPermissions'));
+  app.close();
+});
+
+test('mở lại ứng dụng thì phiên còn nguyên, việc dở được đánh dấu', async () => {
+  const app = newApp('d7');
+  const { id } = app.createSession(env.project);
+  app.send(id, { text: 'NGỦ', agents: ['claude'] });
+  await new Promise((r) => { setTimeout(r, 300); });
+  app.store.flush();
+  const again = newApp('d7');
+  const s = again.session(id);
+  assert.equal(s.status, 'idle');
+  assert.match(s.messages.at(-1).error, /Bị ngắt/);
+  app.close(); again.close();
+});

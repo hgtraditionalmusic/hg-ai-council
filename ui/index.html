@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1917" media="(prefers-color-scheme: dark)">
+<title>HG Hội Đồng AI</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app" hidden>
+  <aside id="side">
+    <header><strong>HG Hội Đồng AI</strong><button id="close-side" class="icon only-narrow" aria-label="Đóng danh sách">✕</button></header>
+    <button id="new" class="primary">Việc mới</button>
+    <nav id="sessions" aria-label="Các phiên"></nav>
+    <button id="settings-open">Cài đặt và kết nối</button>
+  </aside>
+  <main>
+    <header id="top">
+      <button id="open-side" class="icon only-narrow" aria-label="Mở danh sách">☰</button>
+      <div class="where"><h1 id="title">Việc mới</h1><button id="folder" class="link"></button></div>
+      <label class="level">Quyền
+        <select id="level">
+          <option value="read">Chỉ đọc</option>
+          <option value="work">Sửa trong thư mục</option>
+          <option value="full">Toàn quyền</option>
+        </select>
+      </label>
+    </header>
+    <section id="log" aria-live="polite"></section>
+    <div id="pending" hidden>
+      <p id="pending-why"></p>
+      <button id="approve" class="primary">Làm theo phương án này</button>
+      <button id="reject">Bỏ</button>
+    </div>
+    <form id="composer">
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="council"><span></span>Làm việc chung</label>
+        <div id="chips" role="group" aria-label="Chọn AI"></div>
+      </div>
+      <div class="row input">
+        <textarea id="text" rows="1" placeholder="Hỏi hoặc giao việc…" aria-label="Nội dung"></textarea>
+        <button id="send" class="primary" type="submit">Gửi</button>
+        <button id="stop" type="button" hidden>Dừng</button>
+      </div>
+      <p id="hint"></p>
+    </form>
+  </main>
+</div>
+<div id="pair" hidden>
+  <form id="pair-form">
+    <h1>Ghép đôi với máy tính</h1>
+    <p>Trên máy tính, mở Cài đặt, bật Điều khiển từ điện thoại rồi bấm Tạo mã.</p>
+    <input id="pair-code" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="Mã 8 ký tự" aria-label="Mã ghép đôi">
+    <button class="primary">Ghép đôi</button>
+    <p id="pair-error" class="error"></p>
+  </form>
+</div>
+<dialog id="settings"><div class="head"><h2>Cài đặt và kết nối</h2><button class="icon" id="settings-close" aria-label="Đóng">✕</button></div><div id="settings-body"></div></dialog>
+<dialog id="folders"><div class="head"><h2>Chọn thư mục làm việc</h2><button class="icon" id="folders-close" aria-label="Đóng">✕</button></div><div id="folders-body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

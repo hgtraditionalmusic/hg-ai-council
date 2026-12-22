@@ -1,0 +1,86 @@
+# HG Hội Đồng AI
+
+Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigravity, Hermes, ChatGPT và Gemini.
+
+- **Ra lệnh riêng:** chọn một AI, chỉ AI đó trả lời.
+- **Làm việc chung:** bật công tắc, các AI được chọn cùng bàn bạc, thống nhất một phương án, chia nhau làm, rồi một AI kiểm tra kết quả.
+- **Từ xa:** ra lệnh từ điện thoại qua trình duyệt hoặc Telegram, máy tính ở nhà làm việc.
+
+## Ứng dụng kết nối bằng cách nào
+
+Ứng dụng chạy các công cụ dòng lệnh chính thức đã cài trên máy, bằng tài khoản đã đăng nhập sẵn. Ứng dụng không đọc và không giữ mật khẩu hay token của AI nào, và tự bỏ các khoá API trả phí khỏi môi trường để không phát sinh tiền theo API.
+
+| AI | Công cụ | Vai trò | Lượt dùng |
+|---|---|---|---|
+| Claude | `claude` | Bàn bạc và làm việc | Gói Claude |
+| Codex | `codex` | Bàn bạc và làm việc | Gói ChatGPT |
+| Antigravity | `agy` | Bàn bạc và làm việc | Tài khoản Google |
+| Hermes | `hermes` | Bàn bạc và làm việc | Model cài trên máy |
+| ChatGPT | `codex` ở mức chỉ đọc | Chỉ tư vấn | Chung với Codex |
+| Gemini | `agy` ở mức chỉ đọc | Chỉ tư vấn | Chung với Antigravity |
+
+Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai hãng không mở cổng cho việc đó. Google đã ngừng Gemini CLI cho tài khoản cá nhân từ 18/06/2026, nên Gemini đi qua Antigravity.
+
+## Bắt đầu
+
+1. Cài các công cụ muốn dùng và đăng nhập mỗi công cụ một lần: `claude`, `codex login`, `agy`, `hermes setup`.
+2. Mở ứng dụng, vào **Cài đặt và kết nối**, bấm **Kiểm tra tất cả**. Ứng dụng gọi thử từng AI bằng một câu thật.
+3. Chọn thư mục làm việc, chọn AI, gõ việc cần làm.
+
+## Làm việc chung diễn ra thế nào
+
+1. **Đề xuất:** mỗi AI nghĩ độc lập.
+2. **Phản biện:** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
+3. **Phương án chung:** AI chủ trì hợp nhất và chia việc.
+4. **Biểu quyết:** còn phản đối thì sửa và biểu quyết lại một lần.
+5. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
+6. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
+
+Bốn bước đầu chỉ được đọc. Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+
+Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mức bàn bạc **Nhanh** để bỏ vòng phản biện.
+
+## Quyền và an toàn
+
+| Mức | Ý nghĩa |
+|---|---|
+| Chỉ đọc | AI chỉ đọc và trả lời |
+| Sửa trong thư mục (mặc định) | AI làm việc theo sandbox của từng công cụ |
+| Toàn quyền | AI chạy mọi lệnh. Chỉ bật được trên máy tính, và lệnh từ điện thoại không bao giờ dùng mức này |
+
+- Riêng Hermes không có sandbox theo thư mục. Ở mức giữa, Hermes chỉ có cơ chế hỏi duyệt lệnh nguy hiểm của chính nó.
+- Sau mỗi việc chung, ứng dụng hiện đúng các tệp đã đổi và có nút **Hoàn tác thay đổi**. Tệp được sửa tiếp sau đó được giữ nguyên. Cần có `git`. Không hoàn tác được tệp bị `.gitignore` bỏ qua, tệp bí mật như `.env`, và thư mục quá 400 MB hoặc 20.000 tệp.
+- Hoàn tác không áp dụng cho lệnh riêng từng AI.
+
+## Điều khiển từ điện thoại
+
+Mặc định tắt. Bật trong **Cài đặt**, rồi quét mã QR. Mã dùng một lần và hết hạn sau 5 phút. Gỡ thiết bị bất cứ lúc nào.
+
+- **Ở mọi nơi:** cài [Tailscale](https://tailscale.com/download) trên máy tính và điện thoại, cùng một tài khoản. Đường truyền được mã hoá.
+- **Trong nhà:** dùng chung Wi-Fi. Đường truyền không mã hoá, chỉ dùng với mạng tin cậy. Windows có thể hỏi cho phép qua tường lửa.
+- **Telegram:** tạo bot với @BotFather, dán token, ghép bằng `/ghep MÃ`. Nội dung đi qua máy chủ Telegram.
+
+Máy tính phải bật và ứng dụng phải đang chạy. Đóng cửa sổ thì ứng dụng thu xuống khay.
+
+## Phát triển
+
+```sh
+npm install
+npm start          # mở ứng dụng
+npm run serve      # chạy không cửa sổ, mở bằng trình duyệt
+npm test           # kiểm thử với CLI giả, không tốn lượt AI
+npm run dist:win   # đóng gói Windows
+npm run dist:mac   # đóng gói Mac, phải chạy trên máy Mac
+```
+
+| Tệp | Việc |
+|---|---|
+| `src/core/agents.js` | Mô tả từng AI: tham số và cách đọc kết quả. Thêm AI mới ở đây |
+| `src/core/runner.js` | Chạy một lượt, dừng, phân loại lỗi |
+| `src/core/council.js` | Quy trình làm việc chung |
+| `src/core/app.js` | Phiên, khoá thư mục, ghép các phần |
+| `src/core/snapshot.js` | So sánh và hoàn tác tệp |
+| `src/core/server.js`, `telegram.js` | Giao diện, ghép đôi điện thoại, Telegram |
+| `src/main/` | Vỏ Electron |
+
+Bản cài chưa ký số nên Windows SmartScreen và Gatekeeper của Mac sẽ cảnh báo ở lần mở đầu.
