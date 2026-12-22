@@ -47,7 +47,7 @@ jobs:
         run: |
           version="v$(node -p "require('./package.json').version")"
           sums="SHA256SUMS-${{ runner.os }}.txt"
-          (cd dist && shasum -a 256 ${{ runner.os == 'Windows' && '*.exe' || '*.dmg' }} > "$sums")
+          (cd dist && $(command -v sha256sum || echo "shasum -a 256") ${{ runner.os == 'Windows' && '*.exe' || '*.dmg' }} > "$sums")
           gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --prerelease --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
             --notes "Bản thử. Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo." || gh release view "$version" >/dev/null
           gh release upload "$version" ${{ matrix.files }} "dist/$sums" --clobber
