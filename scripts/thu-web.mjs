@@ -1,5 +1,5 @@
 // Thử với AI thật (có tốn lượt dùng): cả nhóm cùng xem một trang web, xem ảnh đính kèm, dừng ở phương án, không sửa gì.
-//   npx electron scripts/thu-web.mjs <địa chỉ web> <ảnh hoặc video> codex antigravity
+//   npx electron -- scripts/thu-web.mjs <địa chỉ web> <ảnh hoặc video> codex antigravity
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

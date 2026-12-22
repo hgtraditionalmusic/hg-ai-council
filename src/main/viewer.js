@@ -9,7 +9,7 @@ const SCREENS = [
   { name: 'dien-thoai', width: 390, height: 844, mobile: true, scale: 2 },
 ];
 const SHOTS = 3;
-const LOAD_MS = 30_000;
+const LOAD_MS = 20_000;
 const PAGE_MS = 120_000; // trang treo cứng thì đóng, dùng những gì đã chụp được
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const within = (promise, ms, what) => {
@@ -43,9 +43,14 @@ export async function viewPage(url, { dir, index, signal }) {
   const abort = () => { if (!win.isDestroyed()) win.destroy(); };
   signal?.addEventListener('abort', abort, { once: true });
   const problems = [];
-  const deadline = setTimeout(() => { problems.push('Trang phản hồi quá lâu nên chỉ xem được một phần'); abort(); }, PAGE_MS);
   const page = { url, title: '', description: '', text: '', links: [], images: [], problems };
-  try {
+  // Cửa sổ bị đóng thì lệnh đang chờ trang trả lời không bao giờ kết thúc, nên phải đua với hạn giờ thay vì chỉ đóng cửa sổ.
+  let deadline;
+  const giveUp = new Promise((done) => {
+    deadline = setTimeout(() => { problems.push('Trang phản hồi quá lâu nên chỉ xem được một phần'); done(); }, PAGE_MS);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+  const look = async () => {
     web.setAudioMuted(true);
     web.setWindowOpenHandler(() => ({ action: 'deny' }));
     web.on('will-navigate', (e, to) => { if (!/^https?:/.test(to)) e.preventDefault(); });
@@ -57,6 +62,12 @@ export async function viewPage(url, { dir, index, signal }) {
     await win.loadURL('about:blank'); // chưa có trang nào thì lệnh giả lập màn hình bên dưới treo mãi
     web.debugger.attach('1.3');
     const cdp = (method, params) => web.debugger.sendCommand(method, params);
+    // executeJavaScript chờ trang tải xong hẳn mới chạy, nên trang tải mãi sẽ treo. Gọi thẳng qua CDP thì chạy ngay.
+    const ask = async (expression) => {
+      const { result, exceptionDetails } = await within(cdp('Runtime.evaluate', { expression, returnByValue: true }), 15_000, 'Trang bị đứng, chờ trả lời');
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description?.split('\n')[0] || exceptionDetails.text);
+      return result.value;
+    };
 
     for (const screen of SCREENS) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: screen.width, height: screen.height, deviceScaleFactor: screen.scale, mobile: screen.mobile });
@@ -70,27 +81,30 @@ export async function viewPage(url, { dir, index, signal }) {
         if (e.code && e.code !== 'ERR_ABORTED') break; // không vào được trang, đừng chụp trang báo lỗi của trình duyệt
       }
       await wait(2500);
-      const height = await web.executeJavaScript('document.documentElement.scrollHeight');
+      const height = await ask('document.documentElement.scrollHeight');
       const last = Math.max(0, height - screen.height);
       const tops = [...new Set(Array.from({ length: SHOTS }, (_, i) => Math.round((last * i) / (SHOTS - 1))))];
       for (const [i, top] of tops.entries()) {
-        await web.executeJavaScript(`window.scrollTo({ top: ${top}, behavior: 'instant' })`);
+        await ask(`window.scrollTo({ top: ${top}, behavior: 'instant' })`);
         await wait(700);
         const { data } = await within(cdp('Page.captureScreenshot', { format: 'jpeg', quality: 72 }), 15_000, 'Chụp màn hình');
         const file = path.join(dir, `trang-${index}-${screen.name}-${i + 1}.jpg`);
         fs.writeFileSync(file, Buffer.from(data, 'base64'));
         page.images.push(file);
       }
-      const seen = await web.executeJavaScript(READ);
+      const seen = await ask(READ);
       if (!screen.mobile) Object.assign(page, { title: seen.title, description: seen.description, text: seen.text, links: seen.links, url: web.getURL() });
       if (seen.wide) problems.push(`${screen.name}: nội dung rộng hơn màn hình, bị cuộn ngang`);
     }
-  } catch (e) {
-    if (!signal?.aborted) problems.push(e.message);
+  };
+  let over = false;
+  try {
+    await Promise.race([look().catch((e) => { if (!over && !signal?.aborted) problems.push(e.message); }), giveUp]);
   } finally {
+    over = true;
     clearTimeout(deadline);
     signal?.removeEventListener('abort', abort);
     abort();
   }
-  return page;
+  return { ...page, images: [...page.images], problems: [...problems] };
 }

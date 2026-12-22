@@ -32,6 +32,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: npm install --no-save --force sherpa-onnx-darwin-x64@2.0.4 sherpa-onnx-darwin-arm64@2.0.4
       - run: npm test
+      - run: npx electron -- scripts/thu-trang-treo.mjs
       - run: npm run ${{ matrix.script }}
       - run: node scripts/smoke.mjs
       - uses: actions/upload-artifact@v4
