@@ -22,6 +22,12 @@ else if (task) { fs.writeFileSync(`${task[1].replace(/\D+/g, '') || 'x'}.txt`, `
 else if (/người kiểm tra kết quả/.test(prompt)) text = JSON.stringify({ ok: true, problems: [], report: 'Đã tạo hai tệp.' });
 else text = `${tool} trả lời: ${prompt.slice(-200)}`;
 
+if (tool === 'agy' && /TỪ CHỐI/.test(prompt) && !args.includes('--conversation')) {
+  out({ event: 'init', conversation_id: 'agy-1' });
+  console.error('Permission "command" was auto-denied in headless mode');
+  out({ event: 'result', result: { status: 'SUCCESS', response: '' } });
+  process.exit(0);
+}
 if (/NGỦ/.test(prompt)) await new Promise((r) => { setTimeout(r, 60_000); });
 
 if (tool === 'claude') {

@@ -11,9 +11,18 @@ import { classify, runAgent } from '../src/core/runner.js';
 import { finished, setup } from './fake/setup.js';
 
 const env = setup();
-const BIN = [env.bin];
-const find = (n) => findExecutable(n, BIN);
-const quick = (o) => runAgent({ ...o, find, gap: 0 });
+const quick = (o) => runAgent({ ...o, gap: 0 });
+
+test('kiểm thử chỉ gọi CLI giả, không bao giờ gọi AI thật', () => {
+  for (const a of Object.values(AGENTS)) assert.ok(findExecutable(a.cli.bin).startsWith(env.bin), a.name);
+});
+
+test('AI bị từ chối quyền thì được nhắc lại một lần, không nới quyền', async () => {
+  const r = await quick({ agent: 'antigravity', prompt: 'TỪ CHỐI', cwd: env.project });
+  assert.ok(r.ok, r.error);
+  const [a, b] = env.calls().slice(-2);
+  assert.ok(b.args.includes('--conversation') && b.args.includes('plan') && a.args.includes('plan'));
+});
 
 test('lineReader ghép đúng chữ tiếng Việt dù bị cắt ở mọi vị trí', () => {
   const bytes = Buffer.from('{"a":"Đường về quê hương"}\n{"b":"ợ"}');

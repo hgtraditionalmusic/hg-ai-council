@@ -100,7 +100,10 @@ const agy = {
     if (resume) a.push('--conversation', resume);
     return a;
   },
-  stdin: (prompt) => prompt,
+  // Ở mức đọc, agy đòi quyền chạy lệnh rồi bị từ chối và bỏ dở câu trả lời, nên phải dặn trước.
+  stdin: (prompt, level) => (level === 'read'
+    ? `Lưu ý: lượt này không chạy được lệnh terminal. Chỉ dùng công cụ xem thư mục, đọc tệp và tìm kiếm, rồi trả lời bằng chữ.\n\n${prompt}`
+    : prompt),
   parse(e) {
     if (e.event === 'init') return [{ type: 'session', id: e.conversation_id }];
     if (e.event === 'step_update') {

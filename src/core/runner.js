@@ -28,12 +28,27 @@ export function classify(message) {
   const m = String(message || '');
   if (/not logged in|please run \/login|authentication required|unauthori[sz]ed|invalid api key|401\b|log ?in again|token.*(expired|revoked)/i.test(m)) return 'auth';
   if (/usage limit|rate.?limit|quota|limit reached|hit your .*limit|RESOURCE_EXHAUSTED|429\b|out of credits/i.test(m)) return 'quota';
+  if (/permission|denied/i.test(m)) return 'denied';
   return 'failed';
 }
 
-export async function runAgent({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
+// Có CLI bị từ chối một quyền thì kết thúc luôn mà không trả lời. Nhắc lại đúng một lần trong cùng mạch,
+// chứ không nới quyền.
+export async function runAgent(options) {
+  const first = await runOnce(options);
+  if (first.kind !== 'denied' || !first.sessionId) return first;
+  const second = await runOnce({
+    ...options, resume: first.sessionId,
+    prompt: 'Thao tác vừa rồi không được cấp quyền và sẽ không được cấp. Đừng thử lại thao tác đó. Hãy làm tiếp yêu cầu trước bằng các công cụ còn dùng được, và nếu vẫn thiếu thì nói rõ thiếu gì.',
+  });
+  return { ...second, ms: first.ms + second.ms };
+}
+
+async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
   const agent = AGENTS[id];
   const started = Date.now();
+  // ChatGPT và Gemini chỉ tư vấn, nên không bao giờ được chạy cao hơn mức đọc.
+  const safeLevel = agent.worker ? level : 'read';
   const fail = (kind, message, extra = {}) => ({ ok: false, kind, error: message, text: '', ms: Date.now() - started, ...extra });
 
   if (signal?.aborted) return fail('cancelled', 'Đã dừng.');
@@ -45,8 +60,6 @@ export async function runAgent({ agent: id, prompt, cwd, level = 'read', model =
   return new Promise((resolve) => {
     let child;
     try {
-      // ChatGPT và Gemini chỉ tư vấn, nên không bao giờ được chạy cao hơn mức đọc.
-      const safeLevel = agent.worker ? level : 'read';
       child = spawnTool(file, agent.cli.args({ level: safeLevel, model, resume }), { cwd, env: childEnv() });
     } catch (e) {
       resolve(fail('failed', e.message));
@@ -113,6 +126,6 @@ export async function runAgent({ agent: id, prompt, cwd, level = 'read', model =
     child.stdout.on('data', (d) => out.push(d));
     child.stderr.on('data', (d) => { stderr = (stderr + d.toString('utf8')).slice(-4000); });
     child.stdin.on('error', () => { /* CLI thoát sớm, lỗi thật sẽ nằm ở stderr */ });
-    child.stdin.end(agent.cli.stdin(prompt));
+    child.stdin.end(agent.cli.stdin(prompt, safeLevel));
   });
 }

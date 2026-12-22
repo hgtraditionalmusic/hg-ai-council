@@ -47,7 +47,12 @@ function newestFirst(base) {
   }
 }
 
+// Bộ kiểm thử ghim từng CLI vào bản giả. Tên đã ghim không bao giờ được dò trên máy thật.
+const pinned = new Map();
+export const pinTool = (name, file) => { pinned.set(name, file); };
+
 export function findExecutable(name, dirs = searchDirs()) {
+  if (pinned.has(name)) return pinned.get(name);
   const names = WIN ? [`${name}.exe`, `${name}.cmd`] : [name];
   // Ưu tiên .exe ở mọi thư mục trước .cmd, vì .cmd phải đi vòng qua cmd.exe.
   for (const n of names) {
@@ -57,10 +62,23 @@ export function findExecutable(name, dirs = searchDirs()) {
         if (!fs.statSync(full).isFile()) continue;
         if (!WIN) fs.accessSync(full, fs.constants.X_OK);
         return full;
-      } catch { /* thử nơi khác */ }
+      } catch {
+        const target = WIN && resolveAlias(full);
+        if (target) return target;
+      }
     }
   }
   return null;
+}
+
+// Lối tắt trong WindowsApps (ví dụ hermes.exe) không cho stat, nhưng vẫn đọc được nó trỏ đi đâu.
+function resolveAlias(file) {
+  try {
+    const target = path.resolve(path.dirname(file), fs.readlinkSync(file));
+    return fs.statSync(target).isFile() ? target : null;
+  } catch {
+    return null;
+  }
 }
 
 // Các khoá API có sẵn trong môi trường khiến CLI chuyển sang tính tiền theo API thay vì dùng gói đã đăng nhập.

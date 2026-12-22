@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pinTool } from '../../src/core/platform.js';
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cli.mjs');
 
@@ -11,11 +12,11 @@ export function setup() {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   for (const t of ['claude', 'codex', 'agy', 'hermes']) {
+    // Ghim để kiểm thử không bao giờ gọi AI thật và làm tốn lượt của người chạy.
+    pinTool(t, path.join(bin, process.platform === 'win32' ? `${t}.cmd` : t));
     if (process.platform === 'win32') fs.writeFileSync(path.join(bin, `${t}.cmd`), `@"${process.execPath}" "${cli}" ${t} %*\r\n`);
     else fs.writeFileSync(path.join(bin, t), `#!/bin/sh\nexec "${process.execPath}" "${cli}" ${t} "$@"\n`, { mode: 0o755 });
   }
-  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH');
-  process.env[key] = `${bin}${path.delimiter}${process.env[key]}`;
   process.env.FAKE_LOG = path.join(root, 'log.jsonl');
   process.env.ANTHROPIC_API_KEY = 'sk-tra-phi';
   const project = path.join(root, 'dự án');
