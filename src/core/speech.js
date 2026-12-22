@@ -79,7 +79,7 @@ export class Speech {
   async transcribe(samples, language = 'vi') {
     if (!this.ready) throw new Error('Chưa tải bộ nhận giọng nói.');
     const out = [];
-    for (const [a, b] of splitSpeech(samples)) out.push(clean(await this.#decode(samples.slice(a, b), language)));
+    for (const [a, b] of splitSpeech(samples)) out.push(clean(await this.#decode(louder(samples.slice(a, b)), language)));
     return out.filter(Boolean).join(' ');
   }
 
@@ -114,6 +114,19 @@ export class Speech {
 
 // Whisper chỉ nghe tối đa 30 giây mỗi lần, và hay bịa chữ khi gặp khoảng lặng.
 // Nên cắt ở chỗ nhỏ tiếng nhất trong khoảng 18 tới 28 giây, bỏ đầu đuôi lặng và bỏ đoạn không có tiếng.
+// Nói nhỏ thì mô hình nghe sai nhiều hơn, nên đưa phần to nhất của đoạn về cùng một mức.
+export function louder(x) {
+  const block = 1600;
+  const rms = [];
+  for (let i = 0; i < x.length; i += block) {
+    const part = x.subarray(i, i + block);
+    rms.push(Math.sqrt(part.reduce((s, v) => s + v * v, 0) / part.length));
+  }
+  const loud = rms.sort((a, b) => b - a)[Math.floor(rms.length / 10)] || 0;
+  const gain = Math.min(20, 0.12 / Math.max(loud, 1e-4));
+  return gain > 1 ? x.map((v) => Math.max(-1, Math.min(1, v * gain))) : x;
+}
+
 export function splitSpeech(x, { quiet = 0.006, min = 18, max = 28 } = {}) {
   const step = RATE / 10;
   const n = Math.ceil(x.length / step);

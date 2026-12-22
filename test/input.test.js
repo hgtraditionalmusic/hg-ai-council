@@ -10,7 +10,7 @@ import { App } from '../src/core/app.js';
 import { describeFiles, kindOf, safeName, saveFile } from '../src/core/files.js';
 import { findUrls, listing, Material } from '../src/core/material.js';
 import { assertSafeArgs } from '../src/core/platform.js';
-import { clean, fromInt16, RATE, Speech, splitSpeech } from '../src/core/speech.js';
+import { clean, fromInt16, RATE, Speech, louder, splitSpeech } from '../src/core/speech.js';
 import { finished, setup } from './fake/setup.js';
 
 const env = setup();
@@ -214,4 +214,13 @@ test('bộ nhận giọng: tệp sai mã kiểm tra bị bỏ, đúng thì dùng
   assert.ok(seen.includes(100));
   assert.equal(await sp.transcribe(new Float32Array(RATE).fill(0.1)), 'chào');
   sp.close();
+});
+
+test('nói nhỏ được nâng tiếng, nói to giữ nguyên, im lặng không bị khuếch đại vô hạn', () => {
+  const tone = (a) => Float32Array.from({ length: 16000 }, (_, i) => a * Math.sin(i / 5));
+  const peak = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(peak(louder(tone(0.01))) > 0.1);
+  assert.equal(peak(louder(tone(0.5))), peak(tone(0.5)));
+  assert.equal(peak(louder(new Float32Array(16000))), 0);
+  assert.ok(peak(louder(Float32Array.from([...tone(0.01), 1]))) <= 1);
 });

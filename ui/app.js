@@ -285,7 +285,8 @@ $('mic').onclick = act(async () => {
   }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // Bộ lọc ồn của trình duyệt làm méo giọng, khiến chép lời sai nhiều hơn.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
   } catch (e) {
     throw new Error(e.name === 'NotFoundError' ? 'Máy chưa cắm micro.' : 'Chưa dùng được micro. Kiểm tra quyền micro trong cài đặt của máy.');
   }
