@@ -167,7 +167,7 @@ export class App extends EventEmitter {
     const signal = this.#begin(s, writes);
     s.pending = null;
     s.paused = false;
-    if (!s.messages.length) s.title = body.split('\n')[0].slice(0, 70);
+    if (!s.messages.length) { s.title = body.split('\n')[0].slice(0, 70); this.#changed(s); }
     const context = this.#history(s);
     const asked = this.#message(s, { role: 'user', text: body, to: picked, mode, files: files.map((f) => { const { id, name, kind } = s.files[f]; return { id, name, kind }; }) });
     this.#finish(s, this.#prepare(s, asked, files.map((f) => s.files[f]), signal).then(() => (mode === 'council'
@@ -200,7 +200,7 @@ export class App extends EventEmitter {
     const level = remote && s.level === 'full' ? 'work' : s.level;
     const signal = this.#begin(s, true);
     s.pending = null;
-    this.#note(s, 'Anh đã duyệt phương án. Nhóm bắt đầu làm.');
+    this.#note(s, 'Bạn đã duyệt phương án. Nhóm bắt đầu làm.');
     const material = new Material({ folder: s.folder, dir: this.#webDir(s), signal }).restore(p.material);
     const council = this.#makeCouncil(s, { ...p, level, signal, material });
     this.#finish(s, this.#execute(s, council, p.plan));
@@ -362,7 +362,7 @@ export class App extends EventEmitter {
     s.pending = {
       request: opts.request, context: opts.context, team: council.alive,
       plan: { plan: plan.plan, tasks: plan.tasks, notes: plan.notes }, material: material.save(),
-      why: plan.agreed ? 'Nhóm đã thống nhất, chờ anh duyệt.' : 'Nhóm chưa thống nhất hoàn toàn. Anh xem phương án và ý kiến còn lại rồi quyết định.',
+      why: plan.agreed ? 'Nhóm đã thống nhất, chờ bạn duyệt.' : 'Nhóm chưa thống nhất hoàn toàn. Bạn xem phương án và ý kiến còn lại rồi quyết định.',
     };
   }
 

@@ -318,7 +318,7 @@ Chỉ trả về JSON:
       (x) => (typeof x.ok !== 'boolean' ? 'thiếu "ok"' : typeof x.report !== 'string' ? 'thiếu "report"' : ''));
 
       if (!v) {
-        if (this.alive.includes(reviewer)) return { ok: false, change, report: 'Nhóm đã làm xong nhưng bước kiểm tra không cho kết quả đọc được. Anh xem báo cáo từng việc ở trên.' };
+        if (this.alive.includes(reviewer)) return { ok: false, change, report: 'Nhóm đã làm xong nhưng bước kiểm tra không cho kết quả đọc được. Bạn xem báo cáo từng việc ở trên.' };
         continue; // người soát vừa nghỉ, chọn người khác
       }
       const problems = (Array.isArray(v.problems) ? v.problems : []).filter((p) => results.some((r) => r.task.id === p?.task && r.ok));

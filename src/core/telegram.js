@@ -107,7 +107,7 @@ export class Telegram {
     }
     // Lệnh gửi lúc máy đang tắt sẽ dồn lại. Quá 10 phút thì không tự chạy nữa.
     if (m.date && Date.now() / 1000 - m.date > 600) {
-      await this.say(chat, 'Lúc anh nhắn thì máy đang tắt nên em chưa làm. Anh gửi lại nếu vẫn cần.');
+      await this.say(chat, 'Lúc bạn nhắn thì máy đang tắt nên chưa làm. Bạn gửi lại nếu vẫn cần.');
       return;
     }
     try {
@@ -137,7 +137,7 @@ export class Telegram {
       return this.say(chat, this.app.list().slice(0, 8).map((s) => `${s.title}: ${names[s.status]}`).join('\n') || 'Chưa có phiên nào.');
     }
     if (cmd && cmd !== 'chung' && !COMMANDS[cmd]) return this.say(chat, HELP);
-    if (!text) return this.say(chat, 'Anh gõ thêm nội dung sau lệnh.');
+    if (!text) return this.say(chat, 'Bạn gõ thêm nội dung sau lệnh.');
     if (cmd) l.last = cmd === 'chung' ? { mode: 'council', agents: this.app.settings.team } : { mode: 'solo', agents: [COMMANDS[cmd]] };
     const target = l.last || { mode: 'solo', agents: [this.app.settings.lead] };
     if (!l.sessionId) l.sessionId = this.app.createSession(this.app.settings.folders[0] || '').id;

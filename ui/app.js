@@ -142,7 +142,7 @@ function newSession() {
 function drawAll() { drawSessions(); drawHead(); drawMic(); drawChips(); drawLog(); }
 
 function drawSessions() {
-  const label = { running: 'Đang chạy', waiting: 'Chờ anh duyệt' };
+  const label = { running: 'Đang chạy', waiting: 'Chờ bạn duyệt' };
   $('sessions').replaceChildren(...state.sessions.map((s) => h('div', { class: `sess${current?.id === s.id ? ' on' : ''}` },
     h('button', { class: 'go', onclick: () => openSession(s.id) },
       h('span', {}, s.title),
@@ -179,7 +179,7 @@ $('folder').onclick = act(async () => {
     ...(desktop ? [h('button', { class: 'primary', onclick: act(async () => { const f = await desktop.pickFolder(); if (f) pick(f); }) }, 'Chọn thư mục trên máy…')] : []),
     h('button', { onclick: () => pick('') }, 'Tạo thư mục mới trong Documents'),
     ...list.map((f) => h('button', { onclick: () => pick(f) }, f)),
-    !desktop && !list.length ? h('p', { class: 'note' }, 'Thư mục anh đã mở trên máy tính sẽ hiện ở đây.') : null);
+    !desktop && !list.length ? h('p', { class: 'note' }, 'Thư mục bạn đã mở trên máy tính sẽ hiện ở đây.') : null);
   $('folders').showModal();
 });
 $('folders-close').onclick = () => $('folders').close();
@@ -222,7 +222,7 @@ function drawQueue() {
   const paused = current.paused && current.status !== 'running';
   $('queue').replaceChildren(
     h('div', { class: 'qhead' }, h('strong', {}, `${q.length} yêu cầu đang chờ`),
-      h('span', {}, paused ? 'Đang tạm dừng.' : current.pending ? 'Chạy tiếp sau khi anh duyệt hoặc bỏ phương án.' : 'Tự chạy khi việc này xong.'),
+      h('span', {}, paused ? 'Đang tạm dừng.' : current.pending ? 'Chạy tiếp sau khi bạn duyệt hoặc bỏ phương án.' : 'Tự chạy khi việc này xong.'),
       paused && !current.pending ? h('button', { onclick: act(() => api(`sessions/${current.id}/resume`, {})) }, 'Chạy tiếp') : null),
     h('ol', {}, ...q.map((x) => h('li', {},
       h('span', {}, x.text), h('small', {}, `${x.mode === 'council' ? 'Cả nhóm' : x.agents.map((a) => agent(a).name).join(', ')}${x.files.length ? `, kèm ${x.files.join(', ')}` : ''}`),
@@ -377,7 +377,7 @@ function drawLog() {
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   if (!current?.messages.length) {
     cache.clear();
-    log.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Anh muốn giao việc gì?'),
+    log.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Bạn muốn giao việc gì?'),
       h('p', {}, 'Chọn một AI ở dưới để ra lệnh riêng. Bật Làm việc chung thì các AI được chọn cùng bàn bạc, thống nhất một phương án rồi chia nhau làm.')));
     return;
   }
@@ -457,7 +457,7 @@ function resultCard(m) {
     m.reviewer ? h('p', { class: 'votes' }, `${agent(m.reviewer).name} kiểm tra${m.independent ? '' : ' (AI này cũng tham gia làm nên chưa phải kiểm tra độc lập)'}.`) : null,
     m.files ? fold(`f${m.id}`, false, { class: 'files' }, [`${m.files.length} tệp đã đổi`], ...m.files.map((f) => h('code', {}, `${mark[f.status] || f.status}  ${f.path}`))) : null,
     m.undo ? h('button', { disabled: current.status === 'running', onclick: act(async () => {
-      if (confirm('Đưa các tệp nhóm vừa đổi về như trước? Tệp anh đã sửa tiếp sau đó sẽ được giữ nguyên.')) await api(`sessions/${current.id}/undo`, { messageId: m.id });
+      if (confirm('Đưa các tệp nhóm vừa đổi về như trước? Tệp bạn đã sửa tiếp sau đó sẽ được giữ nguyên.')) await api(`sessions/${current.id}/undo`, { messageId: m.id });
     }) }, 'Hoàn tác thay đổi') : null);
 }
 
@@ -507,7 +507,7 @@ function drawSettings() {
     if (s.remote.enabled) {
       const names = { tailscale: 'Tailscale, dùng được ở mọi nơi', lan: 'chỉ trong mạng nhà' };
       if (s.addresses.length) out.push(choose('Đường kết nối', s.addresses.some((a) => a.address === s.remote.address) ? s.remote.address : s.addresses[0].address, s.addresses.map((a) => [a.address, `${a.address} (${names[a.kind]})`]), (v) => save({ remote: { enabled: true, address: v } })));
-      if (!s.addresses.some((a) => a.kind === 'tailscale')) out.push(h('p', { class: 'note' }, 'Muốn ra lệnh khi ở ngoài, cài Tailscale trên máy tính và điện thoại, hoặc dùng Telegram bên dưới. Chỉ dùng mạng nhà khi anh tin cậy mạng Wi-Fi đó, vì đường truyền này không mã hoá.'));
+      if (!s.addresses.some((a) => a.kind === 'tailscale')) out.push(h('p', { class: 'note' }, 'Muốn ra lệnh khi ở ngoài, cài Tailscale trên máy tính và điện thoại, hoặc dùng Telegram bên dưới. Chỉ dùng mạng nhà khi bạn tin cậy mạng Wi-Fi đó, vì đường truyền này không mã hoá.'));
       if (s.remoteError) out.push(h('p', { class: 'error' }, s.remoteError));
       out.push(h('button', { onclick: act(async () => { pairInfo = await api('pair-code', {}); drawSettings(); }) }, 'Tạo mã ghép đôi'));
       if (pairInfo) out.push(h('div', { class: 'qr' }, h('img', { src: pairInfo.qr, alt: 'Mã QR ghép đôi' }), h('div', {}, h('p', {}, 'Quét bằng camera điện thoại, hoặc mở ', h('code', {}, s.remoteUrl), ' rồi nhập mã:'), h('b', {}, pairInfo.code), h('p', { class: 'note' }, 'Mã dùng một lần, hết hạn sau 5 phút.'))));
