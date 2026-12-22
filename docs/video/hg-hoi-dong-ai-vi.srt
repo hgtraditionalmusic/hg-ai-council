@@ -1,0 +1,40 @@
+1
+00:00:00,100 --> 00:00:08,867
+Bạn đang trả tiền cho nhiều AI, nhưng mỗi lần chỉ hỏi được một. HG Hội Đồng AI đưa tất cả vào cùng một chỗ.
+
+2
+00:00:09,067 --> 00:00:18,467
+Chọn một AI, chỉ AI đó trả lời. Claude, Codex, Antigravity, Hermes, ChatGPT hoặc Gemini.
+
+3
+00:00:18,667 --> 00:00:27,333
+Bật Làm việc chung, cả nhóm cùng bàn. Mỗi AI tự nghĩ phương án, đọc và phản biện phương án của nhau, rồi biểu quyết.
+
+4
+00:00:27,533 --> 00:00:34,933
+Nhắc tới một trang web, ứng dụng tự mở và chụp ở khổ máy tính lẫn điện thoại, để cả nhóm cùng xem một giao diện thật.
+
+5
+00:00:35,133 --> 00:00:44,267
+Thống nhất xong, các AI chia nhau làm, rồi một AI khác kiểm tra lại. Nếu còn phản đối, ứng dụng dừng lại và chờ bạn duyệt.
+
+6
+00:00:44,467 --> 00:00:48,900
+Không ưng kết quả, bấm hoàn tác, các tệp trở về như cũ.
+
+7
+00:00:49,100 --> 00:00:55,867
+Đang chạy vẫn gửi tiếp được. Yêu cầu mới tự xếp hàng, kèm ảnh, video hay tài liệu.
+
+8
+00:00:56,067 --> 00:01:04,733
+Ngại gõ thì bấm micro và nói. Lời nói được chép ngay trên máy, không gửi đi đâu.
+
+9
+00:01:04,933 --> 00:01:09,233
+Ra ngoài, bạn vẫn giao việc được bằng điện thoại hoặc Telegram.
+
+10
+00:01:09,433 --> 00:01:17,364
+Ứng dụng miễn phí, dùng chính tài khoản AI bạn đang có. Tải bản cho Windows và Mac trên GitHub.
+

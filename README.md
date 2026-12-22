@@ -9,6 +9,14 @@ Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigr
 - **Nói để nhập:** bấm micro rồi nói tiếng Việt hoặc tiếng Anh. Tiếng nói được chép ngay trên máy.
 - **Từ xa:** ra lệnh từ điện thoại qua trình duyệt hoặc Telegram, máy tính ở nhà làm việc.
 
+## Video giới thiệu
+
+| Tiếng Việt, 1 phút 17 giây | English, 1 min 19 s |
+|---|---|
+| [![Xem video tiếng Việt](docs/video/hg-hoi-dong-ai-vi.jpg)](docs/video/hg-hoi-dong-ai-vi.mp4) | [![Watch in English](docs/video/hg-hoi-dong-ai-en.jpg)](docs/video/hg-hoi-dong-ai-en.mp4) |
+
+Video quay giao diện thật với câu trả lời mẫu, thời gian chờ AI đã rút ngắn.
+
 ## Tải về
 
 Vào trang [Releases](https://github.com/hgtraditionalmusic/hg-ai-council/releases) và chọn tệp `.exe` cho Windows hoặc `.dmg` cho Mac (`arm64` cho máy chip Apple, `x64` cho máy Intel). Mỗi người dùng tài khoản AI của chính mình.

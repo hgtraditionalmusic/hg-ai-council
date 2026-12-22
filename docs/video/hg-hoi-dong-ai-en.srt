@@ -1,0 +1,40 @@
+1
+00:00:00,100 --> 00:00:08,767
+You pay for several AI tools, but you can only ask one at a time. HG AI Council brings them all into one place.
+
+2
+00:00:08,967 --> 00:00:18,600
+Pick one AI, and only that one answers. Claude, Codex, Antigravity, Hermes, ChatGPT, or Gemini.
+
+3
+00:00:18,800 --> 00:00:26,733
+Turn on group work, and the whole team discusses. Each AI proposes a plan, critiques the others, and then they vote.
+
+4
+00:00:26,933 --> 00:00:35,367
+Mention a website, and the app opens it and captures it at desktop and phone size, so every AI looks at the same real page.
+
+5
+00:00:35,567 --> 00:00:44,467
+Once they agree, they split the work, and another AI checks the result. If anyone still objects, the app stops and waits for you.
+
+6
+00:00:44,667 --> 00:00:49,733
+Not happy with the result? Press undo, and the files go back to how they were.
+
+7
+00:00:49,933 --> 00:00:56,933
+Keep sending requests while it works. New ones join the queue, with photos, videos, or documents attached.
+
+8
+00:00:57,133 --> 00:01:05,800
+Don't feel like typing? Tap the microphone and speak. Your voice is transcribed on your own computer.
+
+9
+00:01:06,000 --> 00:01:10,767
+Away from your desk, you can still hand out work from your phone or Telegram.
+
+10
+00:01:10,967 --> 00:01:19,132
+The app is free, and it runs on the AI accounts you already have. Download it for Windows and Mac on GitHub.
+
