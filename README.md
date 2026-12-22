@@ -6,6 +6,12 @@ Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigr
 - **Làm việc chung:** bật công tắc, các AI được chọn cùng bàn bạc, thống nhất một phương án, chia nhau làm, rồi một AI kiểm tra kết quả.
 - **Từ xa:** ra lệnh từ điện thoại qua trình duyệt hoặc Telegram, máy tính ở nhà làm việc.
 
+## Tải về
+
+Vào trang [Releases](https://github.com/hgtraditionalmusic/hg-ai-council/releases) và chọn tệp `.exe` cho Windows hoặc `.dmg` cho Mac (`arm64` cho máy chip Apple, `x64` cho máy Intel). Mỗi người dùng tài khoản AI của chính mình.
+
+Được dùng miễn phí, không được sửa đổi hay phân phối lại. Xem [giấy phép](LICENSE.md). Bản cài có khoá chống sửa: phần mã bên trong bị thay đổi thì ứng dụng không mở.
+
 ## Ứng dụng kết nối bằng cách nào
 
 Ứng dụng chạy các công cụ dòng lệnh chính thức đã cài trên máy, bằng tài khoản đã đăng nhập sẵn. Ứng dụng không đọc và không giữ mật khẩu hay token của AI nào, và tự bỏ các khoá API trả phí khỏi môi trường để không phát sinh tiền theo API.

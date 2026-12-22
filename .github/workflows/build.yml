@@ -1,8 +1,13 @@
-name: HG Hoi Dong AI
+name: Đóng gói
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Đăng bản cài lên trang Releases
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -28,3 +33,20 @@ jobs:
           name: hg-hoi-dong-ai-${{ matrix.os }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+  release:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          (cd files && sha256sum * > SHA256SUMS.txt)
+          gh release create "$version" files/* --prerelease --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
+            --notes "Bản thử. Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo."
