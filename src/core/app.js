@@ -98,7 +98,9 @@ export class App extends EventEmitter {
     this.emit('event', { type: 'message', sessionId: s.id, message: msg });
   }
 
-  #note(s, text) { this.#message(s, { role: 'system', text }); }
+  #note(s, text, more = {}) { this.#message(s, { role: 'system', text, ...more }); }
+
+  webImage(id, name) { return path.join(this.#webDir(this.session(id)), name); }
 
   // remote: lệnh đến từ điện thoại không bao giờ chạy ở mức toàn quyền.
   // Đang chạy thì yêu cầu mới vào hàng chờ và tự chạy khi tới lượt.
@@ -331,7 +333,7 @@ export class App extends EventEmitter {
     };
     return new Council({
       call: (agent, prompt, opts) => this.#call(s, agent, prompt, { ...opts, dirs: [...material.dirs, ...this.#fileDirs(s)], signal }),
-      note: (t) => this.#note(s, t),
+      note: (t, pages) => this.#note(s, t, pages ? { shots: shots(pages) } : {}),
       team, request, context, level, snapshot, material,
       lead: this.settings.lead, depth: this.settings.depth,
       reserve: this.settings.hermesReserve && findExecutable('hermes') ? ['hermes'] : [],
@@ -345,7 +347,7 @@ export class App extends EventEmitter {
     if (this.viewPage && findUrls(opts.request).length) this.#note(s, 'Đang mở trang web để cả nhóm cùng xem giao diện.');
     await material.open(opts.request);
     if (opts.signal.aborted) throw new Cancelled();
-    if (material.seen.length) this.#note(s, `Đã chụp ${material.seen.length} trang ở khổ máy tính và điện thoại: ${material.seen.map((p) => p.url).join(', ')}`);
+    if (material.seen.length) this.#note(s, `Đã chụp ${material.seen.length} trang ở khổ máy tính và điện thoại: ${material.seen.map((p) => p.url).join(', ')}`, { shots: shots(material.seen) });
     else if (material.wanted) this.#note(s, 'Không mở được trang web để chụp giao diện. Nhóm chỉ dựa vào chữ đọc được.');
     const council = this.#makeCouncil(s, { ...opts, material });
     const plan = await council.plan();
@@ -415,6 +417,8 @@ export class App extends EventEmitter {
   }
 }
 
+// Ảnh đầu trang ở hai khổ màn hình, để người dùng thấy đúng thứ nhóm đang xem.
+const shots = (pages) => pages.filter((p) => p.images.length).map((p) => ({ url: p.url, at: Date.now(), images: ['may-tinh', 'dien-thoai'].map((k) => p.images.map((f) => path.basename(f)).find((n) => n.includes(k))).filter(Boolean) }));
 const withFiles = (m) => (m.attach ? `${m.text}\n\n${m.attach}` : m.text);
 
 export function publicSession(s, full = true) {

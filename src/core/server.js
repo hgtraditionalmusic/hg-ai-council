@@ -160,6 +160,8 @@ export class Server {
       const who = this.#identify(req);
       if (!who) return send(401, { error: 'Thiết bị chưa được ghép đôi.' });
       if (req.method === 'GET' && pathname === '/api/events') return this.#stream(req, res, who);
+      const web = /^\/api\/sessions\/([\w-]+)\/web\/(trang-\d+-(?:may-tinh|dien-thoai)-\d+\.jpg)$/.exec(pathname);
+      if (web && req.method === 'GET') return this.#image(res, this.app.webImage(web[1], web[2]), 'image/jpeg');
       const file = /^\/api\/sessions\/([\w-]+)\/files(?:\/(\w+))?$/.exec(pathname);
       if (file && req.method === 'GET') return this.#picture(res, file[1], file[2]);
       if (file && req.method === 'POST') return send(200, await this.app.attach(file[1], decodeURIComponent(req.headers['x-name'] || ''), req));
@@ -178,9 +180,13 @@ export class Server {
   #picture(res, sessionId, fileId) {
     const f = this.app.session(sessionId).files?.[fileId];
     const type = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' }[f && path.extname(f.name).toLowerCase()];
-    if (!type || !fs.existsSync(f.path)) { res.writeHead(404, HEADERS); return res.end(); }
+    return this.#image(res, f?.path, type);
+  }
+
+  #image(res, file, type) {
+    if (!type || !fs.existsSync(file)) { res.writeHead(404, HEADERS); return res.end(); }
     res.writeHead(200, { ...HEADERS, 'Content-Type': type });
-    return fs.createReadStream(f.path).pipe(res);
+    return fs.createReadStream(file).pipe(res);
   }
 
   #stream(req, res, who) {

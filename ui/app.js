@@ -411,7 +411,11 @@ function message(m) {
 function buildMessage(m) {
   if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text,
     m.files?.length ? h('div', { class: 'sent' }, ...m.files.map((f) => (/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? h('img', { src: `/api/sessions/${current.id}/files/${f.id}`, alt: f.name, loading: 'lazy' }) : h('span', {}, f.name)))) : null);
-  if (m.role === 'system') return h('div', { class: 'msg system' }, m.text);
+  if (m.role === 'system') {
+    return h('div', { class: 'msg system' }, m.text, m.shots?.length ? h('div', { class: 'shots' }, ...m.shots.map((p) => h('figure', {},
+      h('div', {}, ...p.images.map((n) => h('img', { src: `/api/sessions/${current.id}/web/${n}?${p.at}`, alt: `Ảnh chụp ${p.url}`, loading: 'lazy' }))),
+      h('figcaption', {}, p.url.replace(/^https?:\/\/|\/$/g, ''))))) : null);
+  }
   if (m.role === 'result') return resultCard(m);
   const status = { running: 'đang làm…', error: 'gặp lỗi', cancelled: 'đã dừng' }[m.status] || (m.ms ? seconds(m.ms) : '');
   return h('article', { class: `msg a-${m.agent}` },

@@ -56,7 +56,7 @@ export class Council {
 
   async #look(texts) {
     const got = await this.material?.more(texts);
-    if (got?.length) this.note(`Đã mở thêm ${got.length} trang theo yêu cầu của nhóm: ${got.map((p) => p.url).join(', ')}`);
+    if (got?.length) this.note(`Đã mở thêm ${got.length} trang theo yêu cầu của nhóm: ${got.map((p) => p.url).join(', ')}`, got);
   }
 
   // Gọi và đọc JSON. AI trả sai định dạng thì được nhắc lại đúng một lần.

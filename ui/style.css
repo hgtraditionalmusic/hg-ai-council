@@ -103,6 +103,7 @@ a { color: var(--accent); }
 .qhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .qhead span { color: var(--soft); flex: 1; }
 #queue ol { margin: 6px 0 0; padding-left: 22px; } #queue li { padding: 3px 0; position: relative; padding-right: 36px; } #queue li > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #queue li small { color: var(--soft); } #queue li .icon { position: absolute; right: 0; top: 0; }
 .sent { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .sent img { max-width: 180px; max-height: 140px; border-radius: 8px; } .sent span { font-size: 13px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+#log .shots { display: flex; gap: 12px; overflow-x: auto; padding: 10px 2px; } .shots figure { margin: 0; flex: none; } .shots figure div { display: flex; gap: 5px; align-items: flex-end; } .shots img { height: 128px; border-radius: 6px; border: 1px solid var(--line); } .shots figcaption { font-size: 12px; margin-top: 4px; max-width: 270px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.drop #composer { outline: 2px dashed var(--accent); outline-offset: -6px; }
 #hint { margin: 6px 0 0; font-size: 13px; color: var(--soft); min-height: 1.6em; }
 #chips { display: flex; flex-wrap: wrap; gap: 6px; }
