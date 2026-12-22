@@ -71,6 +71,18 @@ Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mứ
 - Sau mỗi việc chung, ứng dụng hiện đúng các tệp đã đổi và có nút **Hoàn tác thay đổi**. Tệp được sửa tiếp sau đó được giữ nguyên. Cần có `git`. Không hoàn tác được tệp bị `.gitignore` bỏ qua, tệp bí mật như `.env`, và thư mục quá 400 MB hoặc 20.000 tệp.
 - Hoàn tác không áp dụng cho lệnh riêng từng AI.
 
+## Sửa và công khai website
+
+Mở **Cài đặt**, chọn **Nối website** rồi nhập tài khoản FTP của hosting. Nên tạo riêng một tài khoản FTP chỉ mở thư mục website. Muốn sửa cả chữ trên trang WordPress thì điền thêm mật khẩu ứng dụng của WordPress.
+
+Từ đó, khi yêu cầu nhắc tới địa chỉ website, ứng dụng tải mã nguồn mới nhất vào thư mục `web`. Nhóm sửa ở đó, rồi thẻ kết quả có nút **Công khai lên web**. Phiên **Toàn quyền** có thể bật chế độ tự công khai khi nhóm đã thống nhất và bước kiểm tra đạt.
+
+- **Trước khi đưa lên:** so với bản đang chạy và sao lưu về máy. Có người sửa web trong lúc đó thì dừng lại, không ghi đè.
+- **Sau khi đưa lên:** mở lại trang chủ và vài trang chính. Trang báo lỗi, mất nội dung hoặc bị đứng thì tự trả lại bản cũ. Nút **Trả web về bản trước** dùng được về sau.
+- **Mật khẩu** được hệ điều hành mã hoá, chỉ ứng dụng dùng, không gửi cho AI. Đường truyền FTP bắt buộc mã hoá.
+- **Không đụng tới** `wp-config.php`, `.htaccess`, tệp khoá, lõi WordPress, và không xoá gì trên web. Mã nguồn tải về được gửi cho AI đọc, nên đừng ghi thẳng mật khẩu hay khoá API trong mã giao diện và plugin.
+- **Chưa làm được:** xoá bộ nhớ đệm của máy chủ, và sửa trang dựng bằng Elementor. Kiểm tra tự động chỉ bắt được lỗi nặng, nên vẫn cần tự xem lại giao diện.
+
 ## Hàng chờ, tệp đính kèm và giọng nói
 
 - **Hàng chờ:** đang chạy vẫn gửi tiếp được. Bấm Dừng, gặp lỗi hoặc có phương án chờ duyệt thì hàng chờ đứng yên, không tự tốn thêm lượt.

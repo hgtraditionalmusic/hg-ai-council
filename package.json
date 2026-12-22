@@ -1,7 +1,7 @@
 {
   "name": "hg-ai-council",
   "productName": "HG Hoi Dong AI",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Điều phối Claude, Codex, ChatGPT, Gemini và Antigravity trong một ứng dụng: ra lệnh riêng từng AI hoặc cho cả nhóm bàn bạc rồi chia việc.",
   "author": "HG Group",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -19,6 +19,7 @@
     "dist:mac": "electron-builder --mac --publish never"
   },
   "dependencies": {
+    "basic-ftp": "^6.2.6",
     "qrcode": "^1.5.4",
     "sherpa-onnx-node": "2.0.4"
   },

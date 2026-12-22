@@ -38,7 +38,7 @@ function startSpeech(file) {
 
 async function main() {
   const dataDir = path.join(electron.getPath('userData'), 'du-lieu');
-  const app = new App({ dataDir, viewPage, openMedia, startSpeech, workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
+  const app = new App({ dataDir, viewPage, openMedia, startSpeech, secrets: secrets(dataDir), workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
   const telegram = new Telegram(app, { secrets: secrets(dataDir) });
 
   let blocker = null;

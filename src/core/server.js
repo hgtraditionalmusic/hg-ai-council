@@ -218,6 +218,8 @@ export class Server {
       case 'POST sessions/:id/approve': return app.approve(id, { remote });
       case 'POST sessions/:id/reject': return app.reject(id);
       case 'POST sessions/:id/undo': return app.undo(id, data.messageId);
+      case 'POST sessions/:id/publish': return app.publishWeb(id, data.messageId);
+      case 'POST sessions/:id/unpublish': return app.undoWeb(id, data.messageId);
       case 'POST sessions/:id/delete': return app.deleteSession(id);
       case 'POST sessions/:id/level':
         if (data.level === 'full') localOnly();
@@ -238,6 +240,12 @@ export class Server {
         app.store.saveSettings();
         for (const s of this.streams) if (s.device === id) s.res.end();
         return null;
+      case 'POST website': {
+        localOnly();
+        const out = await app.configureWebsite(data);
+        this.#broadcast({ type: 'settings' });
+        return out;
+      }
       case 'POST telegram':
         localOnly();
         if (!this.telegram) throw new UserError('Bản này không hỗ trợ Telegram.');
@@ -249,7 +257,7 @@ export class Server {
   #settings(who) {
     const { devices, telegram, ...rest } = this.app.settings;
     const base = { ...rest, telegram: { enabled: telegram.enabled, chats: telegram.chats.length } };
-    if (!who.local) return base;
+    if (!who.local) return { ...base, website: rest.website && { url: rest.website.url } };
     return {
       ...base, devices: devices.map(({ id, name, at }) => ({ id, name, at })), addresses: addresses(),
       remoteUrl: this.remote ? `http://${this.remoteHost}/` : '', remoteError: this.remoteError,

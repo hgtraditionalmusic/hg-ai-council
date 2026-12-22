@@ -23,9 +23,10 @@ const RULES = `Nguyên tắc chung:
 export class Council {
   // call(agentId, prompt, { phase, title, level, skip }) -> { ok, text, error, kind }
   // skip là tín hiệu "nhóm không chờ nữa", khi đó kind là 'slow'.
+  // site: { brief(), more(texts) } khi việc này liên quan tới website đã nối, hoặc null
   // snapshot: { before(), after() -> { files, diff } } hoặc null
-  constructor({ call, note, team, reserve = [], request, context = '', depth = 'ky', level = 'work', lead, snapshot = null, material = null, maxRounds = depth === 'ky' ? 3 : 2, patience = 5 * 60_000 }) {
-    Object.assign(this, { call, note, request, context, depth, level, snapshot, material, maxRounds, patience });
+  constructor({ call, note, team, reserve = [], request, context = '', depth = 'ky', level = 'work', lead, snapshot = null, material = null, site = null, maxRounds = depth === 'ky' ? 3 : 2, patience = 5 * 60_000 }) {
+    Object.assign(this, { call, note, request, context, depth, level, snapshot, material, site, maxRounds, patience });
     this.alive = [...team];
     this.reserve = reserve.filter((r) => !team.includes(r));
     this.slow = new Set();
@@ -64,7 +65,7 @@ export class Council {
 
   #brief(id) {
     const material = this.material?.text(id);
-    return `${material ? `${material}\n\n` : ''}${this.#abilities()}\n\n${this.context ? `<boi_canh>\n${clip(this.context, 12_000)}\n</boi_canh>\n\n` : ''}<yeu_cau>\n${this.request}\n</yeu_cau>`;
+    return `${material ? `${material}\n\n` : ''}${this.#abilities()}\n\n${this.site ? `${this.site.brief()}\n\n` : ''}${this.context ? `<boi_canh>\n${clip(this.context, 12_000)}\n</boi_canh>\n\n` : ''}<yeu_cau>\n${this.request}\n</yeu_cau>`;
   }
 
   // Mỗi AI chỉ biết công cụ của chính nó. Không nói rõ thì AI phản đối vì tưởng cả nhóm đều thiếu công cụ như mình.
@@ -78,6 +79,7 @@ export class Council {
   }
 
   async #look(texts) {
+    await this.site?.more(texts);
     const got = await this.material?.more(texts);
     if (got?.length) this.note(`Đã mở thêm ${got.length} trang theo yêu cầu của nhóm: ${got.map((p) => p.url).join(', ')}`, got);
   }

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { AGENTS, AGENT_IDS } from './agents.js';
 import { Cancelled, Council } from './council.js';
 import { describeFiles, readMedia, saveFile } from './files.js';
+import { SiteError, Website } from './website.js';
 import { findUrls, Material } from './material.js';
 import { findExecutable } from './platform.js';
 import { runAgent } from './runner.js';
@@ -19,7 +20,7 @@ export class UserError extends Error {}
 const LEVELS = ['read', 'work', 'full'];
 
 export class App extends EventEmitter {
-  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, patience, workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
+  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, patience, secrets = noSecrets, connectWeb,  workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
     super();
     this.setMaxListeners(100);
     this.store = new Store(dataDir);
@@ -28,6 +29,7 @@ export class App extends EventEmitter {
     this.viewPage = viewPage; // chỉ có khi chạy bằng ứng dụng, vì cần trình duyệt của Electron
     this.workspaceDir = workspaceDir;
     this.openMedia = openMedia;
+    this.website = new Website({ dir: path.join(dataDir, 'website'), settings: this.store.settings, secrets, viewPage, connect: connectWeb });
     this.speech = new Speech({ dir: path.join(dataDir, 'giong-noi'), start: startSpeech, onChange: () => this.emit('event', { type: 'speech', speech: this.speech.status }) });
     this.snapshots = new Snapshots(path.join(dataDir, 'snapshots'), findExecutable('git'));
     this.jobs = new Map();   // sessionId -> AbortController
@@ -176,6 +178,92 @@ export class App extends EventEmitter {
       : this.#solo(s, { asked, agents: picked, level, signal }))));
   }
 
+  // Tải mã nguồn mới nhất trước khi nhóm làm. Không tải được thì vẫn làm tiếp phần việc không cần tới web.
+  async #site(s, text, level, signal) {
+    if (level === 'read' || !this.website.uses(s.folder, text)) return null;
+    this.#note(s, `Đang tải mã nguồn mới nhất của ${this.website.host} về thư mục web.`);
+    try {
+      const r = await this.website.pull(s.folder, { signal });
+      if (signal.aborted) throw new Cancelled();
+      this.#note(s, `Đã có ${r.files} tệp mã nguồn${r.pages ? ` và nội dung ${r.pages} trang` : ''}, ${r.got} mục mới tải.${r.merge.length ? ` Web đã đổi cùng chỗ nhóm đang sửa, cần gộp: ${r.merge.join(', ')}` : ''}`);
+      return this.#siteFor(s, signal);
+    } catch (e) {
+      if (e instanceof Cancelled) throw e;
+      this.#note(s, `Chưa tải được mã nguồn web nên lần này nhóm không sửa được web: ${e.message}`);
+      return null;
+    }
+  }
+
+  #siteFor(s, signal) {
+    return {
+      brief: () => this.website.brief(s.folder),
+      more: async (texts) => {
+        try {
+          const r = await this.website.more(s.folder, texts, signal);
+          if (r) this.#note(s, `Đã tải thêm mã nguồn theo yêu cầu của nhóm: ${r.want.join(', ')}`);
+        } catch (e) { this.#note(s, `Không tải thêm được mã nguồn: ${e.message}`); }
+      },
+    };
+  }
+
+  // Nhóm sửa xong bản sao trong web/: đưa lên ngay, hoặc hiện nút cho người dùng bấm.
+  async #offer(s, level, checked) {
+    const { list, refused, merge } = this.website.changes(s.folder);
+    for (const m of s.messages) if (m.kind === 'web' && m.state === 'cho') { m.state = 'cu'; this.#update(s, m); }
+    if (!list.length && !merge.length) return;
+    const m = this.#message(s, {
+      role: 'result', kind: 'web', text: '', state: 'cho', site: this.website.settings.website.url,
+      files: list.slice(0, 200).map(({ path: p, status }) => ({ path: p, status })), refused: refused.slice(0, 20), merge: merge.slice(0, 20),
+    });
+    if (checked && level === 'full' && this.website.settings.website.auto && !merge.length) await this.#publish(s, m);
+  }
+
+  async #publish(s, m) {
+    Object.assign(m, { state: 'dang-dua', error: '' });
+    this.#update(s, m);
+    try {
+      const r = await this.website.publish(s.folder, (t) => this.#note(s, t));
+      Object.assign(m, { state: 'xong', backup: r.id, files: r.files, checked: r.checked, at: Date.now() });
+    } catch (e) {
+      Object.assign(m, { state: 'cho', error: e.message });
+    }
+    this.#update(s, m);
+  }
+
+  #webMessage(s, messageId, state) {
+    const m = s.messages.find((x) => x.id === messageId);
+    if (m?.kind !== 'web' || m.state !== state) throw new UserError('Việc này không còn áp dụng được. Hãy xem thông báo mới nhất.');
+    return m;
+  }
+
+  publishWeb(id, messageId) {
+    const s = this.session(id);
+    const m = this.#webMessage(s, messageId, 'cho');
+    this.#begin(s, true);
+    this.#finish(s, this.#publish(s, m));
+  }
+
+  undoWeb(id, messageId) {
+    const s = this.session(id);
+    const m = this.#webMessage(s, messageId, 'xong');
+    this.#begin(s, true);
+    this.#finish(s, this.website.undo(m.backup).then(({ restored, kept }) => {
+      m.state = 'da-tra-lai';
+      this.#update(s, m);
+      this.#note(s, `Đã trả ${restored} mục trên web về bản trước.${kept.length ? ` Giữ nguyên ${kept.join(', ')} vì đã được sửa tiếp sau đó.` : ''}`);
+    }));
+  }
+
+  async configureWebsite(data) {
+    try {
+      return await this.website.configure(data);
+    } catch (e) {
+      throw e instanceof SiteError ? new UserError(e.message) : e;
+    } finally {
+      this.store.saveSettings();
+    }
+  }
+
   // Tách khung hình và lời nói trước, để AI nào cũng dùng được nội dung video.
   async #prepare(s, asked, files, signal) {
     if (!files.length) return;
@@ -203,8 +291,8 @@ export class App extends EventEmitter {
     s.pending = null;
     this.#note(s, 'Bạn đã duyệt phương án. Nhóm bắt đầu làm.');
     const material = new Material({ folder: s.folder, dir: this.#webDir(s), signal }).restore(p.material);
-    const council = this.#makeCouncil(s, { ...p, level, signal, material });
-    this.#finish(s, this.#execute(s, council, p.plan));
+    const council = this.#makeCouncil(s, { ...p, level, signal, material, site: this.website.uses(s.folder, p.request) ? this.#siteFor(s, signal) : null });
+    this.#finish(s, this.#execute(s, council, p.plan, level));
   }
 
   reject(id) {
@@ -277,12 +365,13 @@ export class App extends EventEmitter {
     const start = s.messages.indexOf(asked);
     const dirs = this.#fileDirs(s);
     let ok = 0;
+    const site = await this.#site(s, asked.text, level, signal);
     const one = async (agent) => {
       const seen = s.native[agent];
       const persona = AGENTS[agent].persona ? `${AGENTS[agent].persona}\n\n` : '';
       const build = (from, intro) => {
         const missed = this.#history(s, from, { agent, asked });
-        return `${intro}${missed ? `<da_trao_doi>\n${missed}\n</da_trao_doi>\n\n` : ''}${withFiles(asked)}`;
+        return `${intro}${missed ? `<da_trao_doi>\n${missed}\n</da_trao_doi>\n\n` : ''}${site ? `${site.brief()}\n\n` : ''}${withFiles(asked)}`;
       };
       let res = seen?.sid
         ? await this.#call(s, agent, build(seen.upto, ''), { level, signal, dirs, resume: seen.sid })
@@ -300,6 +389,7 @@ export class App extends EventEmitter {
       const bad = all.find((r) => r.status === 'rejected');
       if (bad) throw bad.reason;
     } else for (const a of agents) await one(a);
+    if (ok && site) await this.#offer(s, level, false);
     if (!ok && s.queue?.length) { s.paused = true; this.#note(s, 'Hàng chờ tạm dừng vì lượt vừa rồi không AI nào trả lời được.'); }
   }
 
@@ -315,7 +405,7 @@ export class App extends EventEmitter {
 
   #webDir(s) { return path.join(this.store.dir, 'trang-web', s.id); }
 
-  #makeCouncil(s, { request, context, team, level, signal, material }) {
+  #makeCouncil(s, { request, context, team, level, signal, material, site }) {
     let before = null;
     const snapshot = {
       before: async () => {
@@ -336,7 +426,7 @@ export class App extends EventEmitter {
     return new Council({
       call: (agent, prompt, opts) => this.#call(s, agent, prompt, { ...opts, dirs: [...material.dirs, ...this.#fileDirs(s)], signal }),
       note: (t, pages) => this.#note(s, t, pages ? { shots: shots(pages) } : {}),
-      team, request, context, level, snapshot, material,
+      team, request, context, level, snapshot, material, site,
       patience: this.patience, lead: this.settings.lead, depth: this.settings.depth,
       reserve: this.settings.hermesReserve && findExecutable('hermes') ? ['hermes'] : [],
     });
@@ -346,12 +436,13 @@ export class App extends EventEmitter {
     const dir = this.#webDir(s);
     fs.rmSync(dir, { recursive: true, force: true });
     const material = new Material({ folder: s.folder, dir, view: this.viewPage, signal: opts.signal });
+    const site = await this.#site(s, opts.request, opts.level, opts.signal);
     if (this.viewPage && findUrls(opts.request).length) this.#note(s, 'Đang mở trang web để cả nhóm cùng xem giao diện.');
     await material.open(opts.request);
     if (opts.signal.aborted) throw new Cancelled();
     if (material.seen.length) this.#note(s, `Đã chụp ${material.seen.length} trang ở khổ máy tính và điện thoại: ${material.seen.map((p) => p.url).join(', ')}`, { shots: shots(material.seen) });
     else if (material.wanted) this.#note(s, 'Không mở được trang web để chụp giao diện. Nhóm chỉ dựa vào chữ đọc được.');
-    const council = this.#makeCouncil(s, { ...opts, material });
+    const council = this.#makeCouncil(s, { ...opts, material, site });
     const plan = await council.plan();
     const votes = (plan.votes || []).map((v) => ({ agent: v.id, agree: v.agree, reason: v.reason, notes: v.notes }));
     this.#message(s, {
@@ -360,7 +451,7 @@ export class App extends EventEmitter {
     });
     if (!plan.tasks.length) return;
     if (opts.level === 'read') { this.#note(s, 'Phiên đang ở mức chỉ đọc nên nhóm dừng ở phương án.'); return; }
-    if (plan.agreed && this.settings.autoExecute) { await this.#execute(s, council, plan); return; }
+    if (plan.agreed && this.settings.autoExecute) { await this.#execute(s, council, plan, opts.level); return; }
     s.pending = {
       request: opts.request, context: opts.context, team: council.alive,
       plan: { plan: plan.plan, tasks: plan.tasks, notes: plan.notes }, material: material.save(),
@@ -368,13 +459,14 @@ export class App extends EventEmitter {
     };
   }
 
-  async #execute(s, council, plan) {
+  async #execute(s, council, plan, level) {
     const out = await council.execute(plan);
     const c = out.change;
     this.#message(s, {
       role: 'result', kind: 'report', text: out.report, ok: out.ok, reviewer: out.reviewer, independent: out.independent,
       files: c ? c.files.slice(0, 200) : null, undo: c?.files.length ? { before: c.before, after: c.after } : null,
     });
+    if (council.site) await this.#offer(s, level, out.ok);
   }
 
   async undo(id, messageId) {
@@ -419,6 +511,7 @@ export class App extends EventEmitter {
   }
 }
 
+const noSecrets = { get: async () => '', set: async () => { throw new UserError('Chỉ lưu được mật khẩu khi chạy bằng ứng dụng trên máy tính.'); } };
 // Ảnh đầu trang ở hai khổ màn hình, để người dùng thấy đúng thứ nhóm đang xem.
 const shots = (pages) => pages.filter((p) => p.images.length).map((p) => ({ url: p.url, at: Date.now(), images: ['may-tinh', 'dien-thoai'].map((k) => p.images.map((f) => path.basename(f)).find((n) => n.includes(k))).filter(Boolean) }));
 const withFiles = (m) => (m.attach ? `${m.text}\n\n${m.attach}` : m.text);

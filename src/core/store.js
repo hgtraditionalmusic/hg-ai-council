@@ -18,6 +18,7 @@ export const DEFAULTS = {
   telegram: { enabled: false, chats: [] },
   devices: [],
   folders: [],
+  website: null,          // máy chủ web đã nối, mật khẩu lưu riêng
 };
 
 export class Store {

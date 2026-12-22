@@ -401,7 +401,7 @@ function drawLog() {
 }
 
 function message(m) {
-  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.ms, current.status]);
+  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.state, m.ms, current.status]);
   const hit = cache.get(m.id);
   if (hit?.key === key) return hit.node;
   const node = buildMessage(m);
@@ -442,7 +442,29 @@ function body(m) {
   return box;
 }
 
+// Thay đổi của nhóm trên bản sao mã nguồn, chờ đưa lên web hoặc đã đưa lên.
+function webCard(m) {
+  const mark = { A: 'thêm', M: 'sửa' };
+  const site = m.site.replace(/^https?:\/\//, '');
+  const title = { cho: `Sẵn sàng đưa lên ${site}`, 'dang-dua': `Đang đưa lên ${site}…`, xong: `Đã công khai trên ${site}`, 'da-tra-lai': `Đã trả ${site} về bản trước`, cu: 'Đã có bản thay đổi mới hơn ở dưới' }[m.state];
+  const busy = current.status === 'running';
+  return h('section', { class: `result${m.error || m.merge.length ? ' warn' : ''}` }, h('h2', {}, title),
+    m.state === 'cho' && !m.error ? h('p', {}, `Có ${m.files.length} thay đổi trong thư mục web, chưa đưa lên. Ứng dụng sẽ sao lưu trước và tự trả lại bản cũ nếu web lỗi.`) : null,
+    m.state === 'xong' ? h('p', {}, `Đã sao lưu bản cũ, đưa lên ${m.files.length} thay đổi và mở lại ${m.checked} trang, không thấy lỗi. Hãy tự xem lại giao diện một lượt. `, h('a', { href: m.site, target: '_blank', rel: 'noopener' }, 'Mở website')) : null,
+    m.error ? h('p', { class: 'error' }, m.error) : null,
+    m.merge.length ? h('p', { class: 'votes' }, `Trên web đã có bản khác của: ${m.merge.join(', ')}. Hãy giao nhóm gộp lại trước.`) : null,
+    fold(`w${m.id}`, false, { class: 'files' }, [`${m.files.length} mục`], ...m.files.map((f) => h('code', {}, `${mark[f.status]}  ${f.path}`))),
+    m.refused?.length ? h('p', { class: 'votes' }, `Không đưa lên: ${m.refused.join(', ')}.`) : null,
+    m.state === 'cho' && !m.merge.length ? h('button', { class: 'primary', disabled: busy, onclick: act(async () => {
+      if (confirm(`Đưa ${m.files.length} thay đổi lên ${site}? Khách sẽ thấy ngay.`)) await api(`sessions/${current.id}/publish`, { messageId: m.id });
+    }) }, 'Công khai lên web') : null,
+    m.state === 'xong' ? h('button', { disabled: busy, onclick: act(async () => {
+      if (confirm(`Trả ${site} về bản trước lần đưa lên này?`)) await api(`sessions/${current.id}/unpublish`, { messageId: m.id });
+    }) }, 'Trả web về bản trước') : null);
+}
+
 function resultCard(m) {
+  if (m.kind === 'web') return webCard(m);
   const md = h('div', { class: 'md' });
   md.append(markdown(m.text));
   if (m.kind === 'plan') {
@@ -477,6 +499,40 @@ function choose(label, value, options, onchange) {
   const id = `f-${label.length}-${options.length}`;
   return h('div', { class: 'field' }, h('label', { htmlFor: id }, label), h('select', { id, disabled: !state.local, onchange: (e) => onchange(e.target.value) }, ...options.map(([v, t]) => h('option', { value: v, selected: v === value }, t))));
 }
+
+// Biểu mẫu nối website nằm ở hộp thoại riêng, để cài đặt vẽ lại không làm mất chữ đang gõ.
+function openWebsite() {
+  const w = state.settings.website || {};
+  const field = (name, label, props = {}) => h('label', {}, label, h('input', { name, value: w[name] ?? '', autocomplete: 'off', spellcheck: false, ...props }));
+  const go = h('button', { class: 'primary' }, 'Nối và kiểm tra');
+  const error = h('p', { class: 'error' });
+  $('website-form').replaceChildren(
+    h('p', { class: 'note' }, 'Ứng dụng dùng tài khoản FTP của hosting để tải mã nguồn về và đưa bản sửa lên. Mật khẩu được mã hoá trên máy này và không gửi cho AI nào. Nên tạo riêng một tài khoản FTP chỉ mở thư mục của website.'),
+    field('url', 'Địa chỉ website', { placeholder: 'https://tenwebsite.vn', required: true }),
+    field('host', 'Máy chủ FTP', { placeholder: 'Tên máy chủ hosting ghi trong mục FTP Accounts', required: true }),
+    field('user', 'Tên đăng nhập FTP', { required: true }),
+    field('password', 'Mật khẩu FTP', { type: 'password', value: '', autocomplete: 'new-password', placeholder: w.host ? 'Để trống nếu giữ nguyên' : '' }),
+    h('label', {}, 'Thư mục mã nguồn, mỗi dòng một thư mục', h('textarea', { name: 'folders', rows: 4, spellcheck: false, placeholder: 'Để trống để ứng dụng tự tìm' }, (w.folders || []).join('\n'))),
+    h('p', { class: 'note' }, 'Muốn nhóm sửa cả chữ trên trang WordPress thì điền hai ô dưới. Mật khẩu ứng dụng tạo trong WordPress, mục Hồ sơ của bạn, khác với mật khẩu đăng nhập.'),
+    field('wpUser', 'Tên đăng nhập WordPress'),
+    field('wpPassword', 'Mật khẩu ứng dụng WordPress', { type: 'password', value: '', autocomplete: 'new-password', placeholder: w.wpUser ? 'Để trống nếu giữ nguyên' : '' }),
+    error, go);
+  $('website-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    go.disabled = true;
+    go.textContent = 'Đang nối…';
+    error.textContent = '';
+    try {
+      const { folders } = await api('website', { ...d, folders: d.folders.split('\n') });
+      $('website').close();
+      toast(`Đã nối website, ${folders.length} thư mục mã nguồn.`);
+      refresh();
+    } catch (x) { error.textContent = x.message; } finally { go.disabled = false; go.textContent = 'Nối và kiểm tra'; }
+  };
+  $('website').showModal();
+}
+$('website-close').onclick = () => $('website').close();
 
 function drawSettings() {
   const s = state.settings;
@@ -513,6 +569,14 @@ function drawSettings() {
       out.push(h('button', { onclick: act(async () => { pairInfo = await api('pair-code', {}); drawSettings(); }) }, 'Tạo mã ghép đôi'));
       if (pairInfo) out.push(h('div', { class: 'qr' }, h('img', { src: pairInfo.qr, alt: 'Mã QR ghép đôi' }), h('div', {}, h('p', {}, 'Quét bằng camera điện thoại, hoặc mở ', h('code', {}, s.remoteUrl), ' rồi nhập mã:'), h('b', {}, pairInfo.code), h('p', { class: 'note' }, 'Mã dùng một lần, hết hạn sau 5 phút.'))));
       for (const d of s.devices) out.push(h('div', { class: 'field' }, `${d.name}, ghép ngày ${new Date(d.at).toLocaleDateString('vi-VN')}`, h('button', { onclick: act(async () => { await api(`devices/${d.id}/remove`, {}); refresh(); }) }, 'Gỡ')));
+    }
+    const w = s.website;
+    out.push(h('h3', {}, 'Website'),
+      h('p', { class: 'note' }, w ? `Đã nối ${w.url}. Mã nguồn: ${w.folders.join(', ')}.${w.wpUser ? ' Sửa được nội dung trang WordPress.' : ' Chưa nối tài khoản WordPress nên chưa sửa được chữ trên trang.'}` : 'Nối với hosting để nhóm AI sửa website của bạn và đưa lên.'),
+      h('button', { onclick: openWebsite }, w ? 'Sửa kết nối' : 'Nối website'));
+    if (w) {
+      out.push(' ', h('button', { onclick: act(async () => { if (confirm('Gỡ kết nối và xoá mật khẩu đã lưu? Website không đổi gì.')) { await api('website', { action: 'forget' }); refresh(); } }) }, 'Gỡ'),
+        toggle('Phiên Toàn quyền: nhóm thống nhất và kiểm tra đạt thì tự công khai lên web', w.auto, act(async (v) => { await api('website', { action: 'auto', auto: v }); refresh(); })));
     }
     out.push(h('h3', {}, 'Ra lệnh qua Telegram'),
       h('p', { class: 'note' }, 'Nhắn @BotFather trên Telegram để tạo bot riêng, rồi dán token vào đây. Nội dung trao đổi sẽ đi qua máy chủ Telegram.'),

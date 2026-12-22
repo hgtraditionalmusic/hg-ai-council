@@ -143,3 +143,4 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
   button, .chip { min-height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#website-form { display: grid; gap: 12px; padding: 4px 20px 20px; } #website-form label { display: grid; gap: 4px; font-size: 14px; } #website-form p { margin: 0; } #website-form textarea { resize: vertical; }
