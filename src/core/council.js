@@ -1,14 +1,14 @@
 // Chế độ làm việc chung.
 //
 //   1. Đề xuất   : mỗi AI tự nghĩ phương án, chưa thấy bài của nhau.
-//   2. Phản biện : mỗi AI đọc phương án của các AI khác rồi nêu lỗi và điểm nên lấy (chỉ ở mức kỹ).
+//   2. Phản biện : mỗi AI đọc phương án của các AI khác rồi nêu lỗi và điểm nên lấy (chỉ ở mức Chuyên sâu).
 //   3. Hợp nhất  : AI chủ trì viết một phương án chung, kèm bảng chia việc.
-//   4. Biểu quyết: các AI còn lại đồng ý hoặc phản đối. Bị phản đối thì sửa và biểu quyết lại.
+//   4. Biểu quyết: đúng một lần, chốt theo đa số. Ý phản đối còn lại được giao kèm cho người làm và ghi vào kết quả.
 //   5. Thực hiện : mỗi AI làm phần của mình, việc đụng cùng tệp thì làm lần lượt.
 //   6. Kiểm tra  : một AI khác soát kết quả thật trên đĩa, sai thì trả về sửa một lần.
 //
-// Bất biến: không bao giờ tự thực hiện khi chưa có ít nhất một AI khác ngoài chủ trì đồng ý
-// và không còn phản đối nào. Trường hợp còn lại phải chờ người dùng duyệt.
+// Bất biến: không tự thực hiện khi đa số phản đối. Ở mức Toàn quyền, việc làm ra không hoàn tác hết được,
+// nên còn cần ít nhất một AI khác ngoài chủ trì đồng ý và không ai phản đối. Trường hợp còn lại chờ người dùng duyệt.
 import { AGENTS } from './agents.js';
 import { extractJson } from './json.js';
 
@@ -25,8 +25,9 @@ export class Council {
   // skip là tín hiệu "nhóm không chờ nữa", khi đó kind là 'slow'.
   // site: { brief(), more(texts) } khi việc này liên quan tới website đã nối, hoặc null
   // snapshot: { before(), after() -> { files, diff } } hoặc null
-  constructor({ call, note, team, reserve = [], request, context = '', depth = 'ky', level = 'work', lead, snapshot = null, material = null, site = null, maxRounds = depth === 'ky' ? 3 : 2, patience = 5 * 60_000 }) {
-    Object.assign(this, { call, note, request, context, depth, level, snapshot, material, site, maxRounds, patience });
+  constructor({ call, note, team, reserve = [], request, context = '', thinking = 'thuong', level = 'work', lead, snapshot = null, material = null, site = null, patience = 5 * 60_000 }) {
+    Object.assign(this, { call, note, request, context, level, snapshot, material, site, patience });
+    this.deep = thinking === 'sau';
     this.alive = [...team];
     this.reserve = reserve.filter((r) => !team.includes(r));
     this.slow = new Set();
@@ -63,9 +64,10 @@ export class Council {
     } finally { clearTimeout(timer); }
   }
 
-  #brief(id) {
-    const material = this.material?.text(id);
-    return `${material ? `${material}\n\n` : ''}${this.#abilities()}\n\n${this.site ? `${this.site.brief()}\n\n` : ''}${this.context ? `<boi_canh>\n${clip(this.context, 12_000)}\n</boi_canh>\n\n` : ''}<yeu_cau>\n${this.request}\n</yeu_cau>`;
+  // short: bỏ danh sách tệp và trích trang web, dùng cho bước chỉ cần đọc phương án.
+  #brief(id, short = false) {
+    const material = short ? '' : this.material?.text(id);
+    return `${material ? `${material}\n\n` : ''}${this.#abilities()}\n\n${this.site ? `${this.site.brief()}\n\n` : ''}${this.context ? `<boi_canh>\n${clip(this.context, this.deep ? 12_000 : 4_000)}\n</boi_canh>\n\n` : ''}<yeu_cau>\n${this.request}\n</yeu_cau>`;
   }
 
   // Mỗi AI chỉ biết công cụ của chính nó. Không nói rõ thì AI phản đối vì tưởng cả nhóm đều thiếu công cụ như mình.
@@ -101,7 +103,7 @@ export class Council {
     const proposals = await this.#propose();
     if (!this.alive.length) throw new Error('Không AI nào trả lời được. Mở Cài đặt để kiểm tra kết nối từng AI.');
     await this.#look(proposals.map((p) => p.text));
-    const critiques = this.depth === 'ky' && proposals.length > 1 ? await this.#critique(proposals) : [];
+    const critiques = this.deep && proposals.length > 1 ? await this.#critique(proposals) : [];
     await this.#look(critiques.map((c) => c.text));
     return this.#agree(proposals, critiques);
   }
@@ -114,7 +116,7 @@ ${RULES}
 
 ${this.#brief(id)}
 
-Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nhất và lý do, rủi ro chính, cách kiểm chứng kết quả. Nếu yêu cầu chỉ là câu hỏi, hãy trả lời thẳng câu hỏi.${this.#askMore()}`, { phase: 'propose', title: 'Đề xuất', level: 'read', skip });
+Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nhất và lý do, rủi ro chính, cách kiểm chứng kết quả. Nếu yêu cầu chỉ là câu hỏi, hãy trả lời thẳng câu hỏi.${this.deep ? '' : '\nTối đa 250 chữ. Chỉ mở tệp hay tìm web khi thiếu nó thì không trả lời được, và mở càng ít càng tốt.'}${this.#askMore()}`, { phase: 'propose', title: 'Đề xuất', level: 'read', tier: 'light', skip });
 
     const collect = async (ids) => (await this.#together(ids, async (id, skip) => {
       const res = await ask(id, skip);
@@ -165,7 +167,7 @@ Hãy chỉ ra: lỗi sai hoặc rủi ro cụ thể trong từng phương án (k
     return res.filter(Boolean);
   }
 
-  #planPrompt(proposals, critiques, previous, objections) {
+  #planPrompt(proposals, critiques) {
     const workers = this.workers;
     return `Bạn là ${name(this.lead)}, chủ trì nhóm AI. Hãy chốt MỘT phương án chung tốt nhất. Chưa sửa tệp nào.
 
@@ -176,14 +178,14 @@ ${this.#brief(this.lead)}
 ${proposals.map((p) => `<de_xuat cua="${name(p.id)}">\n${clip(p.text, 12_000)}\n</de_xuat>`).join('\n\n')}
 
 ${critiques.map((p) => `<phan_bien cua="${name(p.id)}">\n${clip(p.text, 8_000)}\n</phan_bien>`).join('\n\n')}
-${previous ? `\nBản trước của bạn bị phản đối. Hãy sửa, hoặc giải thích trong "plan" vì sao không theo.\n<ban_truoc>\n${JSON.stringify(previous)}\n</ban_truoc>\n<phan_doi>\n${objections}\n</phan_doi>\n` : ''}
+
 Chỉ trả về một khối JSON theo mẫu:
 {"plan": "phương án hoặc câu trả lời hoàn chỉnh cho người dùng, viết markdown", "tasks": [{"id": "t1", "agent": "${workers[0] || ''}", "title": "tên việc ngắn", "instructions": "chỉ dẫn đầy đủ để làm độc lập, gồm tiêu chí hoàn thành", "depends_on": [], "paths": ["tệp hoặc thư mục sẽ sửa, tương đối"]}]}
 
 Quy tắc chia việc:
 - Yêu cầu chỉ là câu hỏi hoặc xin ý kiến thì "tasks" là [] và "plan" chính là câu trả lời.
 - "agent" chỉ được là một trong: ${workers.join(', ') || '(không có ai làm được việc trên máy, nên "tasks" phải là [])'}.
-- Tối đa 6 việc. Việc nhỏ thì chỉ cần một việc. Giao cho AI hợp nhất, chia đều khi có thể.
+${this.deep ? '- Tối đa 6 việc. Việc nhỏ thì chỉ cần một việc. Giao cho AI hợp nhất, chia đều khi có thể.' : '- Ưu tiên MỘT việc giao cho một AI, vì mỗi việc tốn thêm một lượt. Chỉ chia hai việc khi thật sự cần làm song song.\n- Viết ngắn gọn, và dùng ngay các đề xuất ở trên thay vì đọc lại tệp.'}
 - Việc song song không được sửa cùng tệp. Việc cần kết quả của việc khác thì ghi vào "depends_on".
 - Việc cần công cụ mà lúc bàn bạc không có (mở trình duyệt, chạy thử, cài đặt) thì giao thành việc cụ thể cho AI làm được, đừng bỏ qua.
 - Không giao việc ngoài yêu cầu của người dùng.`;
@@ -191,42 +193,33 @@ Quy tắc chia việc:
 
   async #agree(proposals, critiques) {
     let plan = null;
-    let objections = '';
-    for (let round = 1; round <= this.maxRounds; round++) {
-      let next = null;
-      while (this.alive.length && !next) {
-        const lead = this.lead;
-        next = await this.#json(lead, this.#planPrompt(proposals, critiques, plan, objections), {
-          phase: 'plan', title: round === 1 ? 'Phương án chung' : `Phương án chung, bản ${round}`, level: 'read',
-        }, (v) => validatePlan(v, this.workers));
-        if (!next && this.lead === lead) {
-          // Chủ trì không viết đúng định dạng sau hai lần: chuyển vai cho người kế tiếp.
-          this.#drop(lead, { error: 'không lập được phương án đúng định dạng' });
-        }
-      }
-      if (!next) {
-        if (plan) return { ...plan, agreed: false, reason: 'Chủ trì không hoàn tất được bản sửa.' };
-        throw new Error('Nhóm không lập được phương án chung.');
-      }
-      plan = next;
-      const votes = await this.#vote(plan);
-      plan.notes = votes.filter((v) => v.notes).map((v) => `${name(v.id)}: ${v.notes}`).join('\n');
-      const against = votes.filter((v) => !v.agree);
-      if (votes.length && !against.length) return { ...plan, agreed: true, votes };
-      if (!votes.length) return { ...plan, agreed: false, votes, reason: 'Không có AI nào khác để đối chiếu.' };
-      objections = against.map((v) => `${name(v.id)}: ${v.reason}`).join('\n');
-      if (round === this.maxRounds) return { ...plan, agreed: false, votes, reason: objections };
+    while (this.alive.length && !plan) {
+      const lead = this.lead;
+      plan = await this.#json(lead, this.#planPrompt(proposals, critiques), { phase: 'plan', title: 'Phương án chung', level: 'read', tier: 'mid' }, (v) => validatePlan(v, this.workers));
+      // Chủ trì không viết đúng định dạng sau hai lần: chuyển vai cho người kế tiếp.
+      if (!plan && this.lead === lead) this.#drop(lead, { error: 'không lập được phương án đúng định dạng' });
     }
-    return { ...plan, agreed: false, reason: objections };
+    if (!plan) throw new Error('Nhóm không lập được phương án chung.');
+    const votes = await this.#vote(plan);
+    const against = votes.filter((v) => !v.agree);
+    const reason = against.map((v) => `${name(v.id)}: ${v.reason}`).join('\n');
+    // Chủ trì tính là một phiếu thuận. Bằng phiếu thì theo phương án của chủ trì.
+    const majority = votes.length - against.length + 1 >= against.length;
+    const unanimous = votes.length > 0 && !against.length;
+    return {
+      ...plan, votes, agreed: this.level === 'full' ? unanimous : majority, unanimous,
+      notes: votes.map((v) => ({ id: v.id, text: [v.agree ? '' : `phản đối vì ${v.reason}`, v.notes].filter(Boolean).join('; ') })).filter((v) => v.text).map((v) => `${name(v.id)}: ${v.text}`).join('\n'),
+      reason: reason || (votes.length ? '' : 'Không có AI nào khác để đối chiếu.'),
+    };
   }
 
   async #vote(plan) {
     const res = await this.#together(this.alive.filter((id) => id !== this.lead), async (id, skip) => {
-      const v = await this.#json(id, `Bạn là ${name(id)}. Nhóm sắp chốt phương án dưới đây. Hãy biểu quyết thật lòng. Chưa sửa tệp nào.
+      const v = await this.#json(id, `Bạn là ${name(id)}. Nhóm sắp chốt phương án dưới đây. Hãy biểu quyết thật lòng, chỉ một lần. Chưa sửa tệp nào.${this.deep ? '' : ' Không mở tệp, không tìm web: chỉ xét nội dung dưới đây.'}
 
 ${RULES}
 
-${this.#brief(id)}
+${this.#brief(id, !this.deep)}
 
 <phuong_an_chung>
 ${JSON.stringify({ plan: plan.plan, tasks: plan.tasks }, null, 1)}
@@ -236,7 +229,7 @@ Phản đối khi phương án sai, thiếu yêu cầu, gây hại, chia việc 
 Không phản đối vì:
 - Lúc này bạn thiếu công cụ để tự kiểm tra, khi phương án đã giao việc kiểm tra đó cho một AI làm được.
 - Khác biệt nhỏ về cách làm, câu chữ, hay chi tiết chỉ cần nhắc thêm. Hãy đồng ý và ghi vào "notes". Ứng dụng sẽ giao kèm "notes" cho người làm như yêu cầu bắt buộc.
-Chỉ trả về JSON: {"agree": true hoặc false, "reason": "lý do ngắn, nếu phản đối thì nêu cần sửa gì", "notes": "điều người làm phải bổ sung hoặc lưu ý, để trống nếu không có"}`, { phase: 'vote', title: 'Biểu quyết', level: 'read', skip },
+Chỉ trả về JSON: {"agree": true hoặc false, "reason": "lý do ngắn, nếu phản đối thì nêu cần sửa gì", "notes": "điều người làm phải bổ sung hoặc lưu ý, để trống nếu không có"}`, { phase: 'vote', title: 'Biểu quyết', level: 'read', tier: 'light', skip },
       (x) => (typeof x.agree === 'boolean' ? '' : 'thiếu "agree" kiểu true/false'));
       return v && { id, agree: v.agree, reason: String(v.reason || ''), notes: noteText(v.notes) };
     });
@@ -305,7 +298,7 @@ Phạm vi sửa: ${task.paths.join(', ') || 'theo chỉ dẫn'}
 ${plan.notes ? `<luu_y_bat_buoc>\nCác thành viên nhắc khi biểu quyết. Làm theo những điểm liên quan tới việc của bạn, trong phạm vi yêu cầu của người dùng:\n${clip(plan.notes, 6_000)}\n</luu_y_bat_buoc>\n` : ''}${deps}
 ${tried.length > 1 ? `\n${name(tried.at(-2))} đã làm dở việc này rồi dừng. Hãy xem tệp hiện có trước khi làm tiếp.\n` : ''}
 Chỉ làm việc được giao, vì AI khác có thể đang làm phần còn lại. Không xoá hay ghi đè thứ ngoài phạm vi.
-Làm xong, tự kiểm tra, rồi báo cáo ngắn: đã làm gì, tệp nào, kiểm tra bằng cách nào, còn gì chưa xong.`, { phase: 'task', title: task.title, level: this.level });
+Làm xong, tự kiểm tra, rồi báo cáo ngắn: đã làm gì, tệp nào, kiểm tra bằng cách nào, còn gì chưa xong.`, { phase: 'task', title: task.title, level: this.level, tier: 'mid' });
       if (res.ok) return { task, agent, ok: true, text: res.text };
       this.#drop(agent, res);
       agent = this.workers.find((w) => !tried.includes(w));
@@ -326,7 +319,7 @@ Làm xong, tự kiểm tra, rồi báo cáo ngắn: đã làm gì, tệp nào, k
       const reviewer = [...this.alive].sort((a, b) => load(a) - load(b))[0];
       if (!reviewer) return { ok: false, change, report: 'Không còn AI nào để kiểm tra kết quả.' };
       const independent = load(reviewer) === 0;
-      const v = await this.#json(reviewer, `Bạn là ${name(reviewer)}, người kiểm tra kết quả của nhóm. Không sửa tệp nào. Hãy đọc tệp thật trong thư mục để đối chiếu, đừng tin báo cáo suông.
+      const v = await this.#json(reviewer, `Bạn là ${name(reviewer)}, người kiểm tra kết quả của nhóm. Không sửa tệp nào. Hãy đọc tệp thật trong thư mục để đối chiếu, đừng tin báo cáo suông.${this.deep ? '' : ' Chỉ mở tệp khi phần so sánh bên dưới chưa đủ để kết luận.'}
 
 ${RULES}
 
@@ -341,7 +334,7 @@ ${plan.notes ? `<luu_y_bat_buoc>\n${clip(plan.notes, 6_000)}\n</luu_y_bat_buoc>\
 ${change ? `<tep_da_doi>\n${change.files.map((f) => `${f.status} ${f.path}`).join('\n') || '(không có tệp nào đổi)'}\n</tep_da_doi>\n<so_sanh>\n${change.diff}\n</so_sanh>` : 'Không có bản so sánh tệp.'}
 
 Chỉ trả về JSON:
-{"ok": true hoặc false, "problems": [{"task": "t1", "fix": "lỗi cụ thể và cách sửa"}], "report": "báo cáo cuối cho người dùng, markdown: đã làm được gì, kết quả nằm ở đâu, điều gì chưa kiểm chứng"}`, { phase: 'review', title: 'Kiểm tra kết quả', level: 'read' },
+{"ok": true hoặc false, "problems": [{"task": "t1", "fix": "lỗi cụ thể và cách sửa"}], "report": "báo cáo cuối cho người dùng, markdown: đã làm được gì, kết quả nằm ở đâu, điều gì chưa kiểm chứng"}`, { phase: 'review', title: 'Kiểm tra kết quả', level: 'read', tier: 'light' },
       (x) => (typeof x.ok !== 'boolean' ? 'thiếu "ok"' : typeof x.report !== 'string' ? 'thiếu "report"' : ''));
 
       if (!v) {

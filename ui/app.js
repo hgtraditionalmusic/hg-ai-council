@@ -12,6 +12,7 @@ let solo = saved('solo', ['claude']);
 let team = null;
 let newLevel = 'work';  // mức quyền cho phiên sắp tạo
 let council = saved('council', false);
+let thinking = saved('thinking', 'thuong');
 
 // h('div', { class: 'x', onclick }, con...)
 function h(tag, props = {}, ...kids) {
@@ -222,10 +223,12 @@ function drawChips() {
   const names = picked.map((id) => agent(id).name);
   const low = picked.map(agent).filter((a) => a.usage?.used >= 0.9).map((a) => `${a.name} đã dùng ${Math.round(a.usage.used * 100)}% hạn mức.`).join(' ');
   $('hint').textContent = `${council
-    ? (team.length < 2 ? 'Chọn ít nhất hai AI để làm việc chung.' : `${names.join(', ')} sẽ bàn bạc, thống nhất rồi chia nhau làm.`)
-    : `Chỉ ${names.join(', ')} trả lời.`} ${low}`;
+    ? (team.length < 2 ? 'Chọn ít nhất hai AI để làm việc chung.' : `${names.join(', ')} sẽ bàn một vòng, biểu quyết rồi làm luôn.`)
+    : `Chỉ ${names.join(', ')} trả lời.`} ${thinking === 'sau' ? 'Dùng model mạnh nên tốn nhiều token hơn.' : ''} ${low}`;
 }
 
+$('thinking').value = thinking;
+$('thinking').onchange = () => { thinking = $('thinking').value; keep('thinking', thinking); drawChips(); };
 $('council').onchange = () => { council = $('council').checked; keep('council', council); drawChips(); };
 
 // Hàng chờ: gửi tiếp khi nhóm đang làm.
@@ -360,7 +363,7 @@ $('composer').onsubmit = act(async (e) => {
     }
     const { id } = current;
     for (const f of files) f.id ??= await upload(id, f);
-    await api(`sessions/${id}/send`, { text, files: files.map((f) => f.id), mode: council ? 'council' : 'solo', agents: council ? team : solo });
+    await api(`sessions/${id}/send`, { text, files: files.map((f) => f.id), mode: council ? 'council' : 'solo', thinking, agents: council ? team : solo });
     files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
     files = [];
     $('text').value = '';
@@ -418,7 +421,7 @@ function drawLog() {
 }
 
 function message(m) {
-  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.state, m.ms, current.status]);
+  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.state, m.ms, m.bill, current.status]);
   const hit = cache.get(m.id);
   if (hit?.key === key) return hit.node;
   const node = buildMessage(m);
@@ -427,6 +430,12 @@ function message(m) {
 }
 
 function buildMessage(m) {
+  const node = buildCard(m);
+  if (m.bill) node.append(h('p', { class: 'bill' }, m.bill));
+  return node;
+}
+
+function buildCard(m) {
   if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text,
     m.files?.length ? h('div', { class: 'sent' }, ...m.files.map((f) => (/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? h('img', { src: `/api/sessions/${current.id}/files/${f.id}`, alt: f.name, loading: 'lazy' }) : h('span', {}, f.name)))) : null);
   if (m.role === 'system') {
@@ -486,7 +495,7 @@ function resultCard(m) {
   md.append(markdown(m.text));
   if (m.kind === 'plan') {
     return h('section', { class: `result${m.agreed ? '' : ' warn'}` },
-      h('h2', {}, m.agreed ? 'Cả nhóm đã thống nhất' : 'Nhóm chưa thống nhất hoàn toàn'), md,
+      h('h2', {}, !m.agreed ? 'Nhóm chưa chốt được phương án' : m.votes?.every((v) => v.agree) ? 'Cả nhóm đã thống nhất' : 'Nhóm đã chốt theo đa số'), md,
       m.tasks.length ? h('ul', { class: 'tasks' }, ...m.tasks.map((t) => h('li', {}, h('strong', {}, agent(t.agent).name), `: ${t.title}`))) : null,
       m.notes ? h('p', { class: 'votes' }, `Giao kèm cho người làm: ${m.notes}`) : null,
       m.reason ? h('p', { class: 'votes' }, `Ý kiến còn lại: ${m.reason}`) : null);
@@ -572,7 +581,6 @@ function drawSettings() {
   }
   out.push(h('h3', {}, 'Làm việc chung'),
     choose('AI chủ trì', s.lead, state.agents.map((a) => [a.id, a.name]), (v) => save({ lead: v })),
-    choose('Mức bàn bạc', s.depth, [['ky', 'Kỹ, có phản biện'], ['nhanh', 'Nhanh, đỡ tốn lượt']], (v) => save({ depth: v })),
     toggle('Thống nhất xong thì tự làm luôn', s.autoExecute, (v) => save({ autoExecute: v })),
     toggle('Có AI hết lượt thì gọi Hermes vào thay', s.hermesReserve, (v) => save({ hermesReserve: v })));
   if (state.local) {

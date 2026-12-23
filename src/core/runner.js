@@ -28,6 +28,8 @@ export function classify(message) {
   const m = String(message || '');
   if (/not logged in|please run \/login|authentication required|unauthori[sz]ed|invalid api key|401\b|log ?in again|token.*(expired|revoked)/i.test(m)) return 'auth';
   if (/usage limit|rate.?limit|quota|limit reached|hit your .*limit|RESOURCE_EXHAUSTED|429\b|out of credits/i.test(m)) return 'quota';
+  if (/unexpected argument|unrecognized (?:argument|option)|unknown (?:argument|option)|no such option/i.test(m)) return 'model'; // CLI đời cũ chưa có cờ này
+  if (/model/i.test(m) && /not (?:found|supported|available|exist)|unsupported|unknown|invalid|no access|does not have access|không/i.test(m)) return 'model';
   if (/permission|denied/i.test(m)) return 'denied';
   return 'failed';
 }
@@ -41,15 +43,17 @@ export async function runAgent(options) {
     ...options, resume: first.sessionId,
     prompt: 'Thao tác vừa rồi không được cấp quyền và sẽ không được cấp. Đừng thử lại thao tác đó. Hãy làm tiếp yêu cầu trước bằng các công cụ còn dùng được, và nếu vẫn thiếu thì nói rõ thiếu gì.',
   });
-  return { ...second, ms: first.ms + second.ms };
+  const add = (k) => (first.used?.[k] || 0) + (second.used?.[k] || 0);
+  return { ...second, ms: first.ms + second.ms, used: first.used || second.used ? { input: add('input'), cached: add('cached'), output: add('output') } : null };
 }
 
-async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', resume = '', dirs = [], signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
+async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', effort = '', lean = false, resume = '', dirs = [], signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {
   const agent = AGENTS[id];
   const started = Date.now();
   // ChatGPT và Gemini chỉ tư vấn, nên không bao giờ được chạy cao hơn mức đọc.
   const safeLevel = agent.worker ? level : 'read';
-  const fail = (kind, message, extra = {}) => ({ ok: false, kind, error: message, text: '', ms: Date.now() - started, ...extra });
+  let used = null; // token đã dùng, null khi CLI không cho biết
+  const fail = (kind, message, extra = {}) => ({ ok: false, kind, error: message, text: '', ms: Date.now() - started, used, ...extra });
 
   if (signal?.aborted) return fail('cancelled', 'Đã dừng.');
   const file = find(agent.cli.bin);
@@ -60,7 +64,7 @@ async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', res
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnTool(file, agent.cli.args({ level: safeLevel, model, resume, dirs }), { cwd, env: childEnv() });
+      child = spawnTool(file, agent.cli.args({ level: safeLevel, model, effort, lean, resume, dirs }), { cwd, env: childEnv() });
     } catch (e) {
       resolve(fail('failed', e.message));
       return;
@@ -90,6 +94,7 @@ async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', res
       else if (ev.type === 'final') final = ev.text ?? block ?? '';
       else if (ev.type === 'error') error = ev.message;
       else if (ev.type === 'usage') onEvent(ev);
+      else if (ev.type === 'tokens') { if (ev.input + ev.output) used = { input: (used?.input || 0) + ev.input, cached: (used?.cached || 0) + ev.cached, output: (used?.output || 0) + ev.output }; }
       else if (ev.type === 'warning') warning = ev.message;
     };
 
@@ -113,7 +118,7 @@ async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', res
       if (stopped === 'cancelled') return resolve(fail('cancelled', 'Đã dừng.', { sessionId }));
       if (stopped === 'timeout') return resolve(fail('timeout', `${agent.name} chạy quá ${Math.round(timeoutMs / 60_000)} phút nên đã bị dừng.`, { sessionId }));
       if (final !== null && !error && final.trim()) {
-        return resolve({ ok: true, text: final.trim(), sessionId, ms: Date.now() - started });
+        return resolve({ ok: true, text: final.trim(), sessionId, ms: Date.now() - started, used });
       }
       const detail = (error || warning || stderr.trim() || stray.trim() || (code === 0 ? 'Không có câu trả lời.' : `Thoát với mã ${code}.`)).slice(-1200);
       const kind = classify(detail);

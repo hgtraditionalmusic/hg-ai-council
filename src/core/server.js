@@ -277,7 +277,6 @@ export class Server {
     const ids = (v) => [...new Set(v)].filter((a) => AGENT_IDS.includes(a));
     if (Array.isArray(d.team)) s.team = ids(d.team);
     if (AGENT_IDS.includes(d.lead)) s.lead = d.lead;
-    if (['ky', 'nhanh'].includes(d.depth)) s.depth = d.depth;
     if (['vi', 'en'].includes(d.speechLanguage)) s.speechLanguage = d.speechLanguage;
     for (const k of ['autoExecute', 'hermesReserve', 'keepAwake', 'startAtLogin', 'autoUpdate']) if (typeof d[k] === 'boolean') s[k] = d[k];
     if (d.models && typeof d.models === 'object') {

@@ -174,7 +174,7 @@ test('cả nhóm cùng nhận trang web, biết quyền của nhau, và lời nh
   assert.equal(s.messages.at(-1).kind, 'report', s.messages.at(-1).text);
   assert.ok(log.includes('https://hgmas.vn/them'));
   const calls = env.calls();
-  assert.ok(calls.every((c) => c.prompt.includes('<kha_nang>') && c.prompt.includes('<trang_web>')));
+  assert.ok(calls.every((c) => c.prompt.includes('<kha_nang>') && (c.prompt.includes('<trang_web>') || /Hãy biểu quyết/.test(c.prompt))));
   const tasks = calls.filter((c) => c.prompt.includes('<viec_cua_ban'));
   assert.ok(tasks.length && tasks.every((c) => c.prompt.includes('nhắc từ')));
   assert.ok(tasks.find((c) => c.tool === 'codex').args.includes('sandbox_workspace_write.network_access=true'));

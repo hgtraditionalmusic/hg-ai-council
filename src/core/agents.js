@@ -6,7 +6,13 @@
 //   full : toàn quyền trên máy
 //
 // dirs: thư mục ngoài dự án mà AI được đọc thêm (ảnh chụp trang web do ứng dụng tạo).
+// tiers: model và mức suy nghĩ dùng ở mức Bình thường. light để bàn bạc, hỏi đáp, kiểm tra; mid để lập phương án và làm việc.
+//        lean: không nạp plugin, MCP và công cụ thừa. Riêng Codex, phần nạp sẵn này đo được 40.000 tới 54.000 token mỗi lượt.
+//        Mức Chuyên sâu, hoặc người dùng tự ghi model trong Cài đặt, thì không dùng tới.
 // discuss, work: nói cho cả nhóm biết AI này làm được gì, để không ai phản đối chỉ vì đoán sai về quyền của nhau.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 const short = (v, n = 160) => {
@@ -15,17 +21,24 @@ const short = (v, n = 160) => {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 };
 
+// input gồm cả phần đọc lại từ bộ nhớ đệm (cached), phần này được tính rẻ hơn nhiều.
+const n = (v) => (Number.isFinite(v) ? v : 0);
+const tokens = (input, cached, output) => ({ type: 'tokens', input, cached, output });
+
 const claude = {
   bin: 'claude',
   discuss: 'đọc tệp và ảnh, tìm web, đọc chữ của trang web; không chạy lệnh',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  args({ level, model, resume, dirs = [] }) {
+  tiers: { light: { model: 'haiku', effort: 'low', lean: true }, mid: { model: 'sonnet', effort: 'medium' } },
+  args({ level, model, effort, lean, resume, dirs = [] }) {
     const a = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (level === 'read') a.push('--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
     if (level === 'work') a.push('--strict-mcp-config', '--permission-mode', 'auto', '--permission-prompts', 'none');
     if (level === 'full') a.push('--permission-mode', 'bypassPermissions');
     for (const d of dirs) a.push('--add-dir', d);
     if (model) a.push('--model', model);
+    if (effort) a.push('--effort', effort);
+    if (lean) a.push('--disable-slash-commands');
     if (resume) a.push('--resume', resume);
     return a;
   },
@@ -45,9 +58,11 @@ const claude = {
       return typeof r.utilization === 'number' ? [{ type: 'usage', used: r.utilization, period: r.rateLimitType || '' }] : [];
     }
     if (e.type === 'result') {
-      return e.is_error
-        ? [{ type: 'error', message: e.result || (e.errors || []).join('; ') || e.subtype }]
-        : [{ type: 'final', text: e.result ?? '' }];
+      const u = e.usage || {};
+      const cached = n(u.cache_read_input_tokens);
+      return [tokens(n(u.input_tokens) + n(u.cache_creation_input_tokens) + cached, cached, n(u.output_tokens)), e.is_error
+        ? { type: 'error', message: e.result || (e.errors || []).join('; ') || e.subtype }
+        : { type: 'final', text: e.result ?? '' }];
     }
     return [];
   },
@@ -57,12 +72,16 @@ const codex = {
   bin: 'codex',
   discuss: 'đọc tệp và ảnh, chạy lệnh chỉ đọc, tìm web',
   work: 'sửa tệp trong thư mục, chạy lệnh trong sandbox, dùng mạng',
-  args({ level, model, resume }) {
+  tiers: { light: { model: 'gpt-6-luna', effort: 'low', lean: true }, mid: { model: 'gpt-6.1-terra', effort: 'medium' } },
+  args({ level, model, effort, lean, resume }) {
     const sandbox = { read: 'read-only', work: 'workspace-write', full: 'danger-full-access' }[level];
     const a = ['exec', '--json', '--skip-git-repo-check', '--sandbox', sandbox];
     // Mặc định sandbox của Codex chặn mạng, nên không cài được gói hay gọi được trang web khi làm việc.
     if (level === 'work') a.push('-c', 'sandbox_workspace_write.network_access=true');
     if (model) a.push('--model', model);
+    const box = lean ? codexSandbox() : null;
+    if (box) a.push('--ignore-user-config', ...box);
+    if (effort) a.push('-c', `model_reasoning_effort=${effort}`);
     if (resume) a.push('resume', resume);
     a.push('-');
     return a;
@@ -80,13 +99,24 @@ const codex = {
         return [{ type: 'tool', text: `Sửa tệp: ${short((it.changes || []).map((c) => c.path).join(', '))}` }];
       }
     }
-    if (e.type === 'turn.completed') return [{ type: 'final' }];
+    if (e.type === 'turn.completed') return [tokens(n(e.usage?.input_tokens), n(e.usage?.cached_input_tokens), n(e.usage?.output_tokens)), { type: 'final' }];
     if (e.type === 'turn.failed') return [{ type: 'error', message: errorText(e.error) }];
     // "error" có thể chỉ là thông báo đang kết nối lại, nên chỉ ghi nhớ chứ chưa coi là hỏng.
     if (e.type === 'error') return [{ type: 'warning', message: errorText(e) }];
     return [];
   },
 };
+
+// Bỏ cấu hình người dùng thì mất luôn mục [windows] sandbox, và Codex trên Windows chặn mọi lệnh, kể cả lệnh chỉ đọc.
+// Vì vậy phải truyền lại giá trị đó. Trên Windows mà không đọc được thì trả null: giữ nguyên cấu hình của người dùng.
+export function codexSandbox(platform = process.platform, dir = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')) {
+  if (platform !== 'win32') return [];
+  let text;
+  try { text = fs.readFileSync(path.join(dir, 'config.toml'), 'utf8').replace(/\r/g, ''); } catch { return null; }
+  const table = /^\[windows\][^\n]*\n((?:(?!\s*\[).*(?:\n|$))*)/m.exec(text)?.[1] || '';
+  const mode = /^\s*sandbox\s*=\s*["']([a-z-]+)["']/m.exec(table)?.[1];
+  return mode ? ['-c', `windows.sandbox=${mode}`] : null;
+}
 
 // Codex bọc lỗi của máy chủ trong một chuỗi JSON lồng nhau.
 function errorText(err) {
@@ -102,7 +132,8 @@ const agy = {
   bin: 'agy',
   discuss: 'đọc tệp và ảnh, tìm web; không chạy lệnh, không mở trình duyệt',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  args({ level, model, resume, dirs = [] }) {
+  tiers: { light: { effort: 'low' }, mid: { effort: 'medium' } },
+  args({ level, model, effort, resume, dirs = [] }) {
     // Không dùng -p: có -p thì agy bỏ qua stdin.
     const a = ['--output-format', 'stream-json'];
     if (level === 'read') a.push('--mode', 'plan', '--sandbox');
@@ -110,6 +141,7 @@ const agy = {
     if (level === 'full') a.push('--dangerously-skip-permissions');
     for (const d of dirs) a.push('--add-dir', d);
     if (model) a.push('--model', model);
+    if (effort) a.push('--effort', effort);
     if (resume) a.push('--conversation', resume);
     return a;
   },
@@ -129,9 +161,10 @@ const agy = {
     }
     if (e.event === 'result') {
       const r = e.result || {};
-      return r.status === 'SUCCESS'
-        ? [{ type: 'final', text: r.response ?? '' }]
-        : [{ type: 'error', message: short(r.error?.message || r.error || r.status || 'Lỗi không rõ', 600) }];
+      const u = r.usage || {};
+      return [tokens(n(u.input_tokens), n(u.cache_read_tokens), n(u.output_tokens) + n(u.thinking_tokens)), r.status === 'SUCCESS'
+        ? { type: 'final', text: r.response ?? '' }
+        : { type: 'error', message: short(r.error?.message || r.error || r.status || 'Lỗi không rõ', 600) }];
     }
     return [];
   },
@@ -144,9 +177,12 @@ const hermes = {
   readsFiles: false,
   discuss: 'tìm web, đọc nội dung ứng dụng gửi kèm; không tự mở tệp hay ảnh',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  args({ level, model, resume }) {
+  tiers: { light: { effort: 'low', lean: true }, mid: { effort: 'low', lean: true } },
+  args({ level, model, effort, lean, resume }) {
     const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool'];
     if (level === 'read') a.push('--toolsets', 'web');
+    if (lean && level === 'work') a.push('--toolsets', 'web,terminal,file');
+    if (effort) a.push('--reasoning', effort);
     if (level === 'full') a.push('--yolo');
     if (model) a.push('--model', model);
     if (resume) a.push('--resume', resume);
@@ -159,6 +195,7 @@ const hermes = {
     if (e.type === 'tool_use') return [{ type: 'tool', text: `${e.name}: ${short(e.input)}` }];
     if (e.type === 'result') {
       const out = e.session_id ? [{ type: 'session', id: e.session_id }] : [];
+      if (e.tokens) out.push(tokens(n(e.tokens.input), n(e.tokens.cache_read), n(e.tokens.output)));
       out.push(e.exit_code === 0 && !e.error
         ? { type: 'final', text: e.text ?? '' }
         : { type: 'error', message: short(e.error?.message || e.error || e.text || `Thoát với mã ${e.exit_code}`, 600) });

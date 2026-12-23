@@ -35,6 +35,7 @@ export class App extends EventEmitter {
     this.jobs = new Map();   // sessionId -> AbortController
     this.locks = new Map();  // sessionId -> thư mục đang được sửa
     this.health = {};
+    this.noTier = new Set(); // AI mà gói của người dùng không có model nhẹ
     this.usage = {};         // hạn mức mà CLI tự báo, hiện chỉ Claude có
   }
 
@@ -107,7 +108,7 @@ export class App extends EventEmitter {
 
   // remote: lệnh đến từ điện thoại không bao giờ chạy ở mức toàn quyền.
   // Đang chạy thì yêu cầu mới vào hàng chờ và tự chạy khi tới lượt.
-  send(id, { text, mode = 'solo', agents = [], files = [], remote = false }) {
+  send(id, { text, mode = 'solo', agents = [], files = [], thinking = 'thuong', remote = false }) {
     const s = this.session(id);
     const attached = [...new Set(files)].filter((f) => Object.hasOwn(s.files ??= {}, f));
     const body = String(text || '').trim() || (attached.length ? 'Hãy xem các tệp đính kèm.' : '');
@@ -116,7 +117,7 @@ export class App extends EventEmitter {
     const picked = [...new Set(agents)].filter((a) => AGENT_IDS.includes(a));
     if (!picked.length) throw new UserError('Hãy chọn ít nhất một AI.');
     if (mode === 'council' && picked.length < 2) throw new UserError('Làm việc chung cần ít nhất hai AI.');
-    const item = { id: crypto.randomUUID(), text: body, mode: mode === 'council' ? 'council' : 'solo', agents: picked, files: attached, remote: !!remote };
+    const item = { id: crypto.randomUUID(), text: body, mode: mode === 'council' ? 'council' : 'solo', agents: picked, files: attached, thinking: thinking === 'sau' ? 'sau' : 'thuong', remote: !!remote };
     if (this.jobs.has(s.id)) {
       if ((s.queue ??= []).length >= 50) throw new UserError('Hàng chờ đã đầy.');
       s.queue.push(item);
@@ -164,12 +165,14 @@ export class App extends EventEmitter {
 
   #fileDir(s) { return path.join(this.store.dir, 'tep', s.id); }
 
-  #run(s, { text: body, mode, agents: picked, files, remote }) {
+  #run(s, { text: body, mode, agents: picked, files, thinking, remote }) {
     const level = remote && s.level === 'full' ? 'work' : s.level;
     const writes = level !== 'read' && picked.some((a) => AGENTS[a].worker);
     const signal = this.#begin(s, writes);
     s.pending = null;
     s.paused = false;
+    // 'thuong': model nhẹ, bàn một vòng. 'sau': model mặc định của từng AI, thêm vòng phản biện.
+    s.thinking = thinking;
     if (!s.messages.length) { s.title = body.split('\n')[0].slice(0, 70); this.#changed(s); }
     const context = this.#history(s);
     const asked = this.#message(s, { role: 'user', text: body, to: picked, mode, files: files.map((f) => { const { id, name, kind } = s.files[f]; return { id, name, kind }; }) });
@@ -293,7 +296,7 @@ export class App extends EventEmitter {
     this.#note(s, 'Bạn đã duyệt phương án. Nhóm bắt đầu làm.');
     const material = new Material({ folder: s.folder, dir: this.#webDir(s), signal }).restore(p.material);
     const council = this.#makeCouncil(s, { ...p, level, signal, material, site: this.website.uses(s.folder, p.request) ? this.#siteFor(s, signal) : null });
-    this.#finish(s, this.#execute(s, council, p.plan, level));
+    this.#finish(s, this.#execute(s, council, { ...p.plan, unanimous: true }, level));
   }
 
   reject(id) {
@@ -329,6 +332,7 @@ export class App extends EventEmitter {
       if (s.queue?.length) s.paused = true; // dừng hoặc lỗi thì chờ người dùng, không đốt tiếp lượt AI
       this.#note(s, e instanceof Cancelled ? 'Đã dừng.' : `Không hoàn tất được: ${e.message}`);
     } finally {
+      this.#bill(s);
       this.jobs.delete(s.id);
       this.locks.delete(s.id);
       s.status = s.pending ? 'waiting' : 'idle';
@@ -339,11 +343,28 @@ export class App extends EventEmitter {
     }
   }
 
-  async #call(s, agent, prompt, { phase = '', title = '', level, resume = '', dirs = [], signal, skip }) {
+  // Ghi số lượt gọi và token của việc vừa xong, để người dùng thấy việc nào tốn.
+  #bill(s) {
+    const from = s.messages.findLastIndex((m) => m.role === 'user') + 1;
+    const calls = s.messages.slice(from).filter((m) => m.role === 'agent' && !m.billed && m.ms !== undefined);
+    if (!calls.length) return;
+    const sum = (k) => calls.reduce((t, m) => t + (m.used?.[k] || 0), 0);
+    const who = Object.entries(Object.groupBy(calls, (m) => m.agent)).map(([a, l]) => `${AGENTS[a].name} ${l.length}`).join(', ');
+    const silent = [...new Set(calls.filter((m) => !m.used && m.status === 'done').map((m) => AGENTS[m.agent].name))];
+    const num = (v) => v.toLocaleString('vi-VN');
+    for (const m of calls) m.billed = true;
+    const last = s.messages.findLast((m) => m.role === 'agent' || m.role === 'result');
+    last.bill = `Đã gọi ${calls.length} lượt (${who}).${sum('input') + sum('output') ? ` ${num(sum('input') - sum('cached') + sum('output'))} token mới, ${num(sum('cached'))} token đọc lại từ bộ nhớ đệm.` : ''}${silent.length ? ` ${silent.join(', ')} không cho biết số token.` : ''}`;
+    this.#update(s, last);
+  }
+
+  async #call(s, agent, prompt, { phase = '', title = '', level, tier = '', resume = '', dirs = [], signal, skip }) {
     const msg = this.#message(s, { role: 'agent', agent, phase, title, status: 'running', tools: [] });
     let last = 0;
-    let res = await this.run({
-      agent, prompt, level, resume, dirs, signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, model: this.settings.models[agent] || '',
+    const own = this.settings.models[agent] || '';
+    const pick = !own && s.thinking !== 'sau' && !this.noTier.has(agent) ? AGENTS[agent].cli.tiers?.[tier] : null;
+    const ask = (choice) => this.run({
+      agent, prompt, level, resume, dirs, signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, ...choice,
       onEvent: (ev) => {
         if (ev.type === 'usage') { this.usage[agent] = { used: ev.used, period: ev.period }; this.emit('event', { type: 'agents' }); return; }
         if (ev.type === 'live') msg.text = ev.text;
@@ -352,11 +373,19 @@ export class App extends EventEmitter {
         if (ev.type === 'tool' || now - last > 150) { last = now; this.#update(s, msg); }
       },
     });
+    let res = await ask(pick || { model: own });
+    if (pick && res.kind === 'model') {
+      // Gói không có model nhẹ này, hoặc CLI đời cũ: dùng thiết lập mặc định từ đây tới khi mở lại ứng dụng.
+      this.noTier.add(agent);
+      this.#note(s, `${AGENTS[agent].name} không chạy được ở mức nhẹ nên dùng thiết lập mặc định của nó.`);
+      res = await ask({ model: '' });
+    }
     if (res.kind === 'cancelled' && !signal.aborted) res = { ...res, kind: 'slow', error: 'Quá chậm nên nhóm đi tiếp, không chờ nữa.' };
     msg.status = res.ok ? 'done' : res.kind === 'cancelled' ? 'cancelled' : 'error';
     if (res.ok) msg.text = res.text;
     else msg.error = res.error;
     msg.ms = res.ms;
+    if (res.used) msg.used = res.used;
     this.#update(s, msg);
     return res;
   }
@@ -364,6 +393,7 @@ export class App extends EventEmitter {
   // Ra lệnh riêng: mỗi AI giữ mạch trò chuyện của chính nó, và được bổ sung những gì nó chưa thấy.
   async #solo(s, { asked, agents, level, signal }) {
     const start = s.messages.indexOf(asked);
+    const tierOf = (agent) => (level === 'read' || !AGENTS[agent].worker ? 'light' : 'mid');
     const dirs = this.#fileDirs(s);
     let ok = 0;
     const site = await this.#site(s, asked.text, level, signal);
@@ -375,11 +405,11 @@ export class App extends EventEmitter {
         return `${intro}${missed ? `<da_trao_doi>\n${missed}\n</da_trao_doi>\n\n` : ''}${site ? `${site.brief()}\n\n` : ''}${withFiles(asked)}`;
       };
       let res = seen?.sid
-        ? await this.#call(s, agent, build(seen.upto, ''), { level, signal, dirs, resume: seen.sid })
-        : await this.#call(s, agent, build(0, persona), { level, signal, dirs });
+        ? await this.#call(s, agent, build(seen.upto, ''), { level, tier: tierOf(agent), signal, dirs, resume: seen.sid })
+        : await this.#call(s, agent, build(0, persona), { level, tier: tierOf(agent), signal, dirs });
       if (!res.ok && res.kind === 'failed' && seen?.sid && /session|conversation|thread|not found|no such/i.test(res.error)) {
         // Phiên gốc của CLI đã mất: mở phiên mới và kể lại toàn bộ.
-        res = await this.#call(s, agent, build(0, persona), { level, signal, dirs });
+        res = await this.#call(s, agent, build(0, persona), { level, tier: tierOf(agent), signal, dirs });
       }
       if (res.ok) { ok++; s.native[agent] = { sid: res.sessionId, upto: start + 1 }; }
       if (res.kind === 'cancelled') throw new Cancelled();
@@ -428,7 +458,7 @@ export class App extends EventEmitter {
       call: (agent, prompt, opts) => this.#call(s, agent, prompt, { ...opts, dirs: [...material.dirs, ...this.#fileDirs(s)], signal }),
       note: (t, pages) => this.#note(s, t, pages ? { shots: shots(pages) } : {}),
       team, request, context, level, snapshot, material, site,
-      patience: this.patience, lead: this.settings.lead, depth: this.settings.depth,
+      patience: this.patience, lead: this.settings.lead, thinking: s.thinking,
       reserve: this.settings.hermesReserve && findExecutable('hermes') ? ['hermes'] : [],
     });
   }
@@ -447,7 +477,7 @@ export class App extends EventEmitter {
     const plan = await council.plan();
     const votes = (plan.votes || []).map((v) => ({ agent: v.id, agree: v.agree, reason: v.reason, notes: v.notes }));
     this.#message(s, {
-      role: 'result', kind: 'plan', text: plan.plan, agreed: plan.agreed, votes, reason: plan.agreed ? '' : plan.reason,
+      role: 'result', kind: 'plan', text: plan.plan, agreed: plan.agreed, votes, reason: plan.reason,
       tasks: plan.tasks.map((t) => ({ id: t.id, agent: t.agent, title: t.title })), notes: plan.notes,
     });
     if (!plan.tasks.length) return;
@@ -456,7 +486,7 @@ export class App extends EventEmitter {
     s.pending = {
       request: opts.request, context: opts.context, team: council.alive,
       plan: { plan: plan.plan, tasks: plan.tasks, notes: plan.notes }, material: material.save(),
-      why: plan.agreed ? 'Nhóm đã thống nhất, chờ bạn duyệt.' : 'Nhóm chưa thống nhất hoàn toàn. Bạn xem phương án và ý kiến còn lại rồi quyết định.',
+      why: plan.agreed ? 'Nhóm đã chốt phương án, chờ bạn duyệt.' : 'Nhóm chưa chốt được phương án. Bạn xem phương án và ý kiến còn lại rồi quyết định.',
     };
   }
 
@@ -467,7 +497,7 @@ export class App extends EventEmitter {
       role: 'result', kind: 'report', text: out.report, ok: out.ok, reviewer: out.reviewer, independent: out.independent,
       files: c ? c.files.slice(0, 200) : null, undo: c?.files.length ? { before: c.before, after: c.after } : null,
     });
-    if (council.site) await this.#offer(s, out.ok);
+    if (council.site) await this.#offer(s, out.ok && !!plan.unanimous); // còn ý phản đối thì không tự công khai, chờ bấm nút
   }
 
   async undo(id, messageId) {

@@ -7,7 +7,6 @@ import { AGENT_IDS } from './agents.js';
 export const DEFAULTS = {
   team: ['claude', 'codex', 'antigravity'],
   lead: 'claude',
-  depth: 'ky',            // 'nhanh' bỏ vòng phản biện
   autoExecute: true,      // thống nhất xong thì tự làm
   hermesReserve: true,    // có AI hết lượt thì gọi Hermes vào thay
   models: {},

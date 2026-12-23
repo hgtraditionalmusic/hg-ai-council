@@ -36,14 +36,15 @@ if (tool === 'claude') {
   if (broken) { out({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your weekly limit" }); process.exit(1); }
   out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'a.txt' } }] } });
   out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: text.slice(0, 5) } } });
-  out({ type: 'result', subtype: 'success', is_error: false, result: text });
+  out({ type: 'result', subtype: 'success', is_error: false, result: text, usage: { input_tokens: 10, cache_creation_input_tokens: 990, cache_read_input_tokens: 900, output_tokens: 20 } });
 } else if (tool === 'codex') {
   out({ type: 'thread.started', thread_id: 'codex-1' });
   out({ type: 'item.completed', item: { type: 'error', message: 'cảnh báo cấu hình' } });
+  if (process.env.FAKE_NOMODEL && args.some((a) => a.startsWith(process.env.FAKE_NOMODEL))) { out({ type: 'turn.failed', error: { message: '{"error":{"message":"The model is not supported when using Codex with a ChatGPT account."}}' } }); process.exit(1); }
   if (broken) { out({ type: 'turn.failed', error: { message: '{"error":{"message":"usage limit reached"}}' } }); process.exit(1); }
   out({ type: 'item.completed', item: { type: 'agent_message', text: 'Để em xem.' } });
   out({ type: 'item.completed', item: { type: 'agent_message', text } });
-  out({ type: 'turn.completed', usage: {} });
+  out({ type: 'turn.completed', usage: { input_tokens: 1900, cached_input_tokens: 900, output_tokens: 20 } });
 } else if (tool === 'agy') {
   out({ event: 'init', conversation_id: 'agy-1' });
   if (broken) { out({ event: 'result', result: { status: 'ERROR', error: 'RESOURCE_EXHAUSTED' } }); process.exit(1); }

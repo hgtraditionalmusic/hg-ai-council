@@ -11,6 +11,7 @@ const HELP = `Gõ lệnh kèm nội dung:
 /duyet hoặc /bo: duyệt hay bỏ việc đang chờ (phương án, hoặc bản sửa web chờ công khai)
 /dung: dừng việc đang chạy
 /moi: mở phiên mới
+/sau hoặc /thuong: đổi mức suy nghĩ, Chuyên sâu tốn nhiều token hơn
 /trangthai: xem các phiên
 /phien <số>: chuyển sang phiên khác trong danh sách
 Nhắn không kèm lệnh thì gửi cho AI vừa dùng gần nhất.`;
@@ -136,6 +137,7 @@ export class Telegram {
     const need = () => { if (!l.sessionId) throw new UserError('Chưa có phiên nào.'); return l.sessionId; };
     if (['start', 'help', 'giup'].includes(cmd)) return this.say(chat, HELP);
     if (cmd === 'moi') { l.sessionId = ''; return this.say(chat, 'Tin nhắn tiếp theo sẽ mở phiên mới.'); }
+    if (cmd === 'sau' || cmd === 'thuong') { l.thinking = cmd; return this.say(chat, cmd === 'sau' ? 'Từ giờ dùng mức Chuyên sâu.' : 'Từ giờ dùng mức Bình thường.'); }
     if (cmd === 'dung') { this.app.stop(need()); return null; }
     const web = l.sessionId && this.app.session(l.sessionId).messages.findLast((m) => m.kind === 'web' && m.state === 'cho');
     if (web && !this.app.session(l.sessionId).pending && cmd === 'duyet') { this.app.publishWeb(l.sessionId, web.id); return this.say(chat, 'Đang đưa lên web.'); }
@@ -157,7 +159,7 @@ export class Telegram {
     if (cmd) l.last = cmd === 'chung' ? { mode: 'council', agents: this.app.settings.team } : { mode: 'solo', agents: [COMMANDS[cmd]] };
     const target = l.last || { mode: 'solo', agents: [this.app.settings.lead] };
     if (!l.sessionId) l.sessionId = this.app.createSession(this.app.settings.folders[0] || '').id;
-    const { queued } = this.app.send(l.sessionId, { ...target, text, remote: true });
+    const { queued } = this.app.send(l.sessionId, { ...target, text, thinking: l.thinking, remote: true });
     const s = this.app.session(l.sessionId);
     return this.say(chat, `${queued ? `Đang bận, đã xếp hàng thứ ${queued} cho` : 'Đã giao cho'} ${target.mode === 'council' ? 'cả nhóm' : AGENTS[target.agents[0]].name}.\nThư mục: ${s.folder}`);
   }
@@ -178,6 +180,8 @@ export class Telegram {
         if (web.state === 'cho') parts.push(`${web.error ? `${web.error}\n` : ''}Bản sửa web chờ công khai:\n${names}\nGõ /duyet để đưa lên web.`);
         if (web.state === 'xong') parts.push(`Đã đưa lên web ${web.site}, mở thử các trang đều chạy:\n${names}`);
       }
+      const bill = news.findLast((m) => m.bill)?.bill;
+      if (bill) parts.push(bill);
       this.say(chat, (parts.length ? parts : notes).join('\n\n') || 'Đã xong.');
     }
   }

@@ -49,17 +49,26 @@ Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai 
 ## Làm việc chung diễn ra thế nào
 
 1. **Đề xuất:** mỗi AI nghĩ độc lập.
-2. **Phản biện:** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
+2. **Phản biện (chỉ ở mức Chuyên sâu):** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
 3. **Phương án chung:** AI chủ trì hợp nhất và chia việc.
-4. **Biểu quyết:** còn phản đối thì sửa và biểu quyết lại, tối đa ba vòng ở mức Kỹ, hai vòng ở mức Nhanh.
+4. **Biểu quyết:** đúng một lần, chốt theo đa số. Ý phản đối còn lại được ghi vào kết quả và giao kèm cho người làm.
 5. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
 6. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
 
 Bốn bước đầu chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Mỗi AI cũng được cho biết cả nhóm làm được gì. Người đồng ý có thể kèm lời nhắc, và lời nhắc đó được giao cho người làm.
 
- Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI quá chậm thì vòng đó nhóm đi tiếp, không chờ quá lâu sau khi đã có AI khác trả lời. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+Bằng phiếu thì theo AI chủ trì. Đa số phản đối thì ứng dụng dừng lại chờ duyệt. Ở mức Toàn quyền, nhóm chỉ tự làm khi có AI khác đồng ý và không ai phản đối. AI quá chậm thì nhóm đi tiếp, không chờ quá lâu sau khi đã có AI khác trả lời. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
 
-Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mức bàn bạc **Nhanh** để bỏ vòng phản biện.
+## Mức suy nghĩ và token
+
+Chọn ngay cạnh công tắc **Làm việc chung**. Trên Telegram, nhắn `/thuong` hoặc `/sau`.
+
+| Mức | Model | Số lượt cho một việc chung, ba AI, một việc cần làm |
+|---|---|---|
+| Bình thường (mặc định) | Model nhẹ để bàn, hỏi đáp và kiểm tra. Model tầm trung để lập phương án và làm | 8 |
+| Chuyên sâu | Model mặc định của từng AI | 11 |
+
+Câu hỏi không cần làm gì trên máy thì bớt hai lượt cuối. Dưới mỗi kết quả có số lượt đã gọi và số token. AI nào được ghi model riêng trong **Cài đặt** thì luôn dùng model đó.
 
 ## Quyền và an toàn
 

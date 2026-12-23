@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AGENTS, AGENT_IDS, lineReader } from '../src/core/agents.js';
+import { codexSandbox, AGENTS, AGENT_IDS, lineReader } from '../src/core/agents.js';
 import { App } from '../src/core/app.js';
 import { overlaps, validatePlan } from '../src/core/council.js';
 import { extractJson } from '../src/core/json.js';
@@ -146,21 +146,82 @@ test('làm việc chung: thống nhất, chia việc, kiểm tra, hoàn tác', a
   app.close();
 });
 
-test('còn phản đối thì không tự làm, duyệt rồi mới làm', async () => {
-  const app = newApp('d3');
+test('đa số phản đối, hoặc Toàn quyền mà còn phản đối, thì không tự làm, duyệt rồi mới làm', async () => {
+  for (const [name, agents, level] of [['d3', ['claude', 'codex', 'antigravity'], 'work'], ['d3b', ['claude', 'codex'], 'full']]) {
+    const app = newApp(name);
+    const { id } = app.createSession(env.project);
+    app.setLevel(id, level);
+    process.env.FAKE_AGREE = 'no';
+    let f = finished(app);
+    app.send(id, { text: 'tạo tệp', mode: 'council', agents });
+    let s = await f;
+    delete process.env.FAKE_AGREE;
+    assert.equal(s.status, 'waiting');
+    assert.ok(s.messages.every((m) => m.phase !== 'task'));
+    f = finished(app);
+    app.approve(id);
+    s = await f;
+    assert.equal(s.messages.at(-1).kind, 'report');
+    assert.equal(s.pending, null);
+    app.close();
+  }
+});
+
+test('bình thường: bàn một vòng, biểu quyết một lần, ý phản đối giao kèm, model nhẹ, có số token', async () => {
+  const app = newApp('d3c');
   const { id } = app.createSession(env.project);
   process.env.FAKE_AGREE = 'no';
-  let f = finished(app);
+  const from = env.calls().length;
+  const f = finished(app);
   app.send(id, { text: 'tạo tệp', mode: 'council', agents: ['claude', 'codex'] });
-  let s = await f;
+  const s = await f;
   delete process.env.FAKE_AGREE;
-  assert.equal(s.status, 'waiting');
-  assert.ok(s.messages.every((m) => m.phase !== 'task'));
-  f = finished(app);
-  app.approve(id);
-  s = await f;
-  assert.equal(s.messages.at(-1).kind, 'report');
-  assert.equal(s.pending, null);
+  const plan = s.messages.find((m) => m.kind === 'plan');
+  assert.deepEqual([plan.agreed, /phản đối vì lý do/.test(plan.notes), s.messages.at(-1).kind], [true, true, 'report']);
+  const phases = Object.groupBy(s.messages.filter((m) => m.role === 'agent'), (m) => m.phase);
+  assert.deepEqual([phases.propose.length, phases.critique, phases.plan.length, phases.vote.length], [2, undefined, 1, 1]);
+  const calls = env.calls().slice(from);
+  assert.ok(calls.filter((c) => c.prompt.includes('<viec_cua_ban')).every((c) => c.prompt.includes('phản đối vì lý do')));
+  const light = calls.filter((c) => /vòng đề xuất/.test(c.prompt)).map((c) => c.args.join(' '));
+  assert.ok(light.some((a) => /--model haiku --effort low/.test(a)) && light.some((a) => /--model gpt-6-luna .*model_reasoning_effort=low/.test(a)), light.join('\n'));
+  assert.match(s.messages.at(-1).bill, /^Đã gọi 7 lượt \(Claude \d, Codex \d\)\. 7\.140 token mới, 6\.300 token đọc lại/);
+  // Chuyên sâu: có phản biện, dùng model mặc định, vẫn biểu quyết một lần.
+  const at = env.calls().length;
+  const g = finished(app);
+  app.send(id, { text: 'một câu hỏi', mode: 'council', agents: ['claude', 'codex'], thinking: 'sau' });
+  await g;
+  const deep = env.calls().slice(at);
+  assert.deepEqual([deep.length, deep.some((c) => c.args.includes('--model'))], [6, false]);
+  // Người dùng tự ghi model thì luôn dùng model đó.
+  app.settings.models.claude = 'opus';
+  const h2 = finished(app);
+  app.send(id, { text: 'chào', agents: ['claude'] });
+  await h2;
+  const own = env.calls().at(-1).args;
+  assert.ok(own.join(' ').includes('--model opus') && !own.includes('--effort'));
+  app.close();
+});
+
+test('Codex bỏ cấu hình người dùng thì vẫn giữ sandbox của Windows', () => {
+  const dir = fs.mkdtempSync(path.join(env.root, 'codex-'));
+  assert.equal(codexSandbox('win32', dir), null);
+  fs.writeFileSync(path.join(dir, 'config.toml'), 'sandbox_mode = "danger-full-access"\r\n[windows]\r\n# ghi chú\r\nsandbox = "unelevated"\r\n[features]\r\nsandbox = "sai"\r\n');
+  assert.deepEqual(codexSandbox('win32', dir), ['-c', 'windows.sandbox=unelevated']);
+  fs.writeFileSync(path.join(dir, 'config.toml'), '[windows]\n[features]\nsandbox = "sai"\n');
+  assert.equal(codexSandbox('win32', dir), null);
+  assert.deepEqual(codexSandbox('linux', dir), []);
+});
+
+test('gói không có model nhẹ thì chuyển về model mặc định, chỉ thử một lần', async () => {
+  const app = newApp('d3d');
+  const { id } = app.createSession(env.project);
+  process.env.FAKE_NOMODEL = 'gpt-6';
+  const from = env.calls().length;
+  for (const text of ['một', 'hai']) { const f = finished(app); app.send(id, { text, agents: ['codex'] }); await f; }
+  delete process.env.FAKE_NOMODEL;
+  const calls = env.calls().slice(from);
+  assert.deepEqual(calls.map((c) => c.args.includes('--model')), [true, false, false]);
+  assert.equal(app.session(id).messages.filter((m) => m.role === 'agent' && m.status === 'done').length, 2);
   app.close();
 });
 
