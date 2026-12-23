@@ -175,6 +175,8 @@ const hermes = {
   bin: 'hermes',
   // Bộ công cụ tệp của Hermes không tách riêng được phần chỉ đọc, nên lúc bàn bạc ứng dụng gửi kèm nội dung tệp.
   readsFiles: false,
+  // Nối tiếp phiên thì phải giữ nguyên mọi tham số, và số token báo về là cộng dồn cả phiên.
+  strictResume: true,
   discuss: 'tìm web, đọc nội dung ứng dụng gửi kèm; không tự mở tệp hay ảnh',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
   tiers: { light: { effort: 'low', lean: true }, mid: { effort: 'low', lean: true } },

@@ -217,6 +217,16 @@ test('Hermes chạy với nguồn oneshot để tự dừng khi ứng dụng d�
   assert.equal(a[a.indexOf('--source') + 1], 'oneshot');
 });
 
+test('Hermes: đổi mức thì mở phiên mới, nối tiếp thì tính riêng token của lượt đó', async () => {
+  const app = newApp('d3e');
+  const { id } = app.createSession(env.project);
+  const from = env.calls().length;
+  for (const thinking of ['thuong', 'thuong', 'sau']) { const f = finished(app); app.send(id, { text: 'chào', agents: ['hermes'], thinking }); await f; }
+  assert.deepEqual(env.calls().slice(from).map((c) => c.args.includes('--resume')), [false, true, false]);
+  assert.deepEqual(app.session(id).messages.filter((m) => m.role === 'agent').map((m) => m.used.input), [100, 100, 100]);
+  app.close();
+});
+
 test('gói không có model nhẹ thì chuyển về model mặc định, chỉ thử một lần', async () => {
   const app = newApp('d3d');
   const { id } = app.createSession(env.project);

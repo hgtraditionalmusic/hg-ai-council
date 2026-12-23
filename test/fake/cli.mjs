@@ -53,5 +53,5 @@ if (tool === 'claude') {
 } else {
   out({ type: 'system', subtype: 'init', session_id: 'hermes-1' });
   out({ type: 'text', text });
-  out({ type: 'result', session_id: 'hermes-1', exit_code: 0, text });
+  out({ type: 'result', session_id: 'hermes-1', exit_code: 0, text, tokens: args.includes('--resume') ? { input: 200, output: 20, cache_read: 90 } : { input: 100, output: 10, cache_read: 0 } });
 }

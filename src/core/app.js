@@ -358,7 +358,7 @@ export class App extends EventEmitter {
     this.#update(s, last);
   }
 
-  async #call(s, agent, prompt, { phase = '', title = '', level, tier = '', resume = '', dirs = [], signal, skip }) {
+  async #call(s, agent, prompt, { phase = '', title = '', level, tier = '', resume = '', before = null, dirs = [], signal, skip }) {
     const msg = this.#message(s, { role: 'agent', agent, phase, title, status: 'running', tools: [] });
     let last = 0;
     const own = this.settings.models[agent] || '';
@@ -385,7 +385,7 @@ export class App extends EventEmitter {
     if (res.ok) msg.text = res.text;
     else msg.error = res.error;
     msg.ms = res.ms;
-    if (res.used) msg.used = res.used;
+    if (res.used) msg.used = before ? { input: res.used.input - before.input, cached: res.used.cached - before.cached, output: res.used.output - before.output } : res.used;
     this.#update(s, msg);
     return res;
   }
@@ -398,20 +398,23 @@ export class App extends EventEmitter {
     let ok = 0;
     const site = await this.#site(s, asked.text, level, signal);
     const one = async (agent) => {
-      const seen = s.native[agent];
+      const strict = AGENTS[agent].cli.strictResume;
+      const how = strict ? [level, s.thinking, this.settings.models[agent] || ''].join() : '';
+      const old = s.native[agent];
+      const seen = strict && old?.how !== how ? null : old;
       const persona = AGENTS[agent].persona ? `${AGENTS[agent].persona}\n\n` : '';
       const build = (from, intro) => {
         const missed = this.#history(s, from, { agent, asked });
         return `${intro}${missed ? `<da_trao_doi>\n${missed}\n</da_trao_doi>\n\n` : ''}${site ? `${site.brief()}\n\n` : ''}${withFiles(asked)}`;
       };
       let res = seen?.sid
-        ? await this.#call(s, agent, build(seen.upto, ''), { level, tier: tierOf(agent), signal, dirs, resume: seen.sid })
+        ? await this.#call(s, agent, build(seen.upto, ''), { level, tier: tierOf(agent), signal, dirs, resume: seen.sid, before: strict ? seen.used : null })
         : await this.#call(s, agent, build(0, persona), { level, tier: tierOf(agent), signal, dirs });
       if (!res.ok && res.kind === 'failed' && seen?.sid && /session|conversation|thread|not found|no such/i.test(res.error)) {
         // Phiên gốc của CLI đã mất: mở phiên mới và kể lại toàn bộ.
         res = await this.#call(s, agent, build(0, persona), { level, tier: tierOf(agent), signal, dirs });
       }
-      if (res.ok) { ok++; s.native[agent] = { sid: res.sessionId, upto: start + 1 }; }
+      if (res.ok) { ok++; s.native[agent] = { sid: res.sessionId, upto: start + 1, ...(strict && { how, used: res.used }) }; }
       if (res.kind === 'cancelled') throw new Cancelled();
     };
     // Nhiều AI cùng được phép sửa thì chạy lần lượt, chỉ đọc thì chạy song song.
