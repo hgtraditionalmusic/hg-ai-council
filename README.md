@@ -97,7 +97,7 @@ Mặc định tắt. Bật trong **Cài đặt**, rồi quét mã QR. Mã dùng 
 
 - **Ở mọi nơi:** cài [Tailscale](https://tailscale.com/download) trên máy tính và điện thoại, cùng một tài khoản. Đường truyền được mã hoá.
 - **Trong nhà:** dùng chung Wi-Fi. Đường truyền không mã hoá, chỉ dùng với mạng tin cậy. Windows có thể hỏi cho phép qua tường lửa.
-- **Telegram:** tạo bot với @BotFather, dán token, ghép bằng `/ghep MÃ`. Nội dung đi qua máy chủ Telegram.
+- **Telegram:** tạo bot với @BotFather, dán token, rồi quét mã QR và bấm Start. Nhắn `/chung` để giao cho cả nhóm, `/duyet` để duyệt phương án hoặc đưa bản sửa lên web. Nội dung đi qua máy chủ Telegram.
 
 Máy tính phải bật và ứng dụng phải đang chạy. Đóng cửa sổ thì ứng dụng thu xuống khay.
 

@@ -507,7 +507,8 @@ $('settings-open').onclick = () => { drawSettings(); $('settings').showModal(); 
 $('settings-close').onclick = () => $('settings').close();
 const save = act(async (patch) => { await api('settings', patch); });
 let pairInfo = null;
-let teleCode = '';
+let telePair = null;
+const pairTelegram = async () => { telePair = await api('telegram', { action: 'pair' }); };
 
 function toggle(label, value, onchange) {
   return h('div', { class: 'field' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: value, disabled: !state.local, onchange: (e) => onchange(e.target.checked) }), h('span', {}), label));
@@ -598,11 +599,11 @@ function drawSettings() {
     out.push(h('h3', {}, 'Ra lệnh qua Telegram'),
       h('p', { class: 'note' }, 'Nhắn @BotFather trên Telegram để tạo bot riêng, rồi dán token vào đây. Nội dung trao đổi sẽ đi qua máy chủ Telegram.'),
       toggle('Bật Telegram', s.telegram.enabled, act(async (v) => { await api('telegram', { enabled: v }); refresh(); })),
-      h('input', { type: 'password', placeholder: 'Dán token bot rồi nhấn Enter', 'aria-label': 'Token bot Telegram', autocomplete: 'off', onchange: act(async (e) => { const token = e.target.value; e.target.value = ''; e.target.blur(); await api('telegram', { token, enabled: true }); toast('Đã lưu token.'); refresh(); }) }));
+      h('input', { type: 'password', placeholder: 'Dán token bot rồi nhấn Enter', 'aria-label': 'Token bot Telegram', autocomplete: 'off', onchange: act(async (e) => { const token = e.target.value; e.target.value = ''; e.target.blur(); await api('telegram', { token, enabled: true }); toast('Đã lưu token.'); await pairTelegram().finally(refresh); }) }));
     if (s.telegram.enabled) {
       out.push(h('p', { class: 'note' }, `${s.telegramStatus || 'Đang nối…'}. ${s.telegram.chats ? `Đã ghép ${s.telegram.chats} tài khoản.` : 'Chưa ghép tài khoản nào.'}`),
-        h('button', { onclick: act(async () => { teleCode = (await api('telegram', { action: 'pair' })).code; drawSettings(); }) }, 'Tạo mã ghép Telegram'));
-      if (teleCode) out.push(h('p', {}, 'Nhắn cho bot: ', h('code', {}, `/ghep ${teleCode}`)));
+        h('button', { onclick: act(async () => { await pairTelegram(); drawSettings(); }) }, 'Tạo mã ghép Telegram'));
+      if (telePair) out.push(h('div', { class: 'qr' }, h('img', { src: telePair.qr, alt: 'Mã QR ghép Telegram' }), h('div', {}, h('p', {}, 'Quét bằng camera điện thoại, hoặc ', h('a', { href: telePair.url, target: '_blank', rel: 'noopener' }, `mở @${telePair.bot}`), ', rồi bấm Start.'), h('p', { class: 'note' }, `Hoặc nhắn cho bot: /ghep ${telePair.code}. Mã dùng một lần, hết hạn sau 5 phút.`))));
       if (s.telegram.chats) out.push(' ', h('button', { onclick: act(async () => { await api('telegram', { action: 'forget' }); refresh(); }) }, 'Gỡ hết tài khoản'));
     }
     if (state.update) {

@@ -96,6 +96,11 @@ test('Telegram: người lạ không được trả lời, người đã ghép t
   assert.equal(sent.length, 0);
   await msg(7, `/ghep ${tg.pairing.create()}`);
   assert.match(sent.at(-1).text, /Đã ghép đôi/);
+  assert.equal(tg.pairing.redeem('x'), false);
+  await msg(8, `/start ${tg.pairing.create()}`); // bấm Start từ liên kết hoặc mã QR
+  assert.deepEqual([sent.at(-1).chat_id, /Đã ghép đôi/.test(sent.at(-1).text)], [8, true]);
+  await msg(9, '/start');
+  assert.equal(sent.at(-1).chat_id, 8);
   await msg(7, '/claude cũ', { date: 1 });
   assert.match(sent.at(-1).text, /máy đang tắt/);
   const f = finished(app);

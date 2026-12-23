@@ -207,7 +207,7 @@ export class App extends EventEmitter {
   }
 
   // Nhóm sửa xong bản sao trong web/: đưa lên ngay, hoặc hiện nút cho người dùng bấm.
-  async #offer(s, level, checked) {
+  async #offer(s, checked) {
     const { list, refused, merge } = this.website.changes(s.folder);
     for (const m of s.messages) if (m.kind === 'web' && m.state === 'cho') { m.state = 'cu'; this.#update(s, m); }
     if (!list.length && !merge.length) return;
@@ -215,7 +215,8 @@ export class App extends EventEmitter {
       role: 'result', kind: 'web', text: '', state: 'cho', site: this.website.settings.website.url,
       files: list.slice(0, 200).map(({ path: p, status }) => ({ path: p, status })), refused: refused.slice(0, 20), merge: merge.slice(0, 20),
     });
-    if (checked && level === 'full' && this.website.settings.website.auto && !merge.length) await this.#publish(s, m);
+    // Lệnh từ xa bị hạ xuống mức sửa trong thư mục, nhưng phiên đã được đặt Toàn quyền trên máy tính thì vẫn tự công khai.
+    if (checked && s.level === 'full' && this.website.settings.website.auto && !merge.length) await this.#publish(s, m);
   }
 
   async #publish(s, m) {
@@ -389,7 +390,7 @@ export class App extends EventEmitter {
       const bad = all.find((r) => r.status === 'rejected');
       if (bad) throw bad.reason;
     } else for (const a of agents) await one(a);
-    if (ok && site) await this.#offer(s, level, false);
+    if (ok && site) await this.#offer(s, false);
     if (!ok && s.queue?.length) { s.paused = true; this.#note(s, 'Hàng chờ tạm dừng vì lượt vừa rồi không AI nào trả lời được.'); }
   }
 
@@ -466,7 +467,7 @@ export class App extends EventEmitter {
       role: 'result', kind: 'report', text: out.report, ok: out.ok, reviewer: out.reviewer, independent: out.independent,
       files: c ? c.files.slice(0, 200) : null, undo: c?.files.length ? { before: c.before, after: c.after } : null,
     });
-    if (council.site) await this.#offer(s, level, out.ok);
+    if (council.site) await this.#offer(s, out.ok);
   }
 
   async undo(id, messageId) {
