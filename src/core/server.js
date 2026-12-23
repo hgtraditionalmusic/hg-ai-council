@@ -219,6 +219,7 @@ export class Server {
       case 'POST sessions/:id/reject': return app.reject(id);
       case 'POST sessions/:id/undo': return app.undo(id, data.messageId);
       case 'POST sessions/:id/publish': return app.publishWeb(id, data.messageId);
+      case 'POST sessions/:id/drop-web': return app.dropWeb(id, data.messageId);
       case 'POST sessions/:id/unpublish': return app.undoWeb(id, data.messageId);
       case 'POST sessions/:id/delete': return app.deleteSession(id);
       case 'POST sessions/:id/level':

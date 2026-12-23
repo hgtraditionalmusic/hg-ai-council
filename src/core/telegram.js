@@ -141,7 +141,7 @@ export class Telegram {
     if (cmd === 'dung') { this.app.stop(need()); return null; }
     const web = l.sessionId && this.app.session(l.sessionId).messages.findLast((m) => m.kind === 'web' && m.state === 'cho');
     if (web && !this.app.session(l.sessionId).pending && cmd === 'duyet') { this.app.publishWeb(l.sessionId, web.id); return this.say(chat, 'Đang đưa lên web.'); }
-    if (web && !this.app.session(l.sessionId).pending && cmd === 'bo') return this.say(chat, 'Chưa đưa gì lên web. Bản sửa vẫn nằm trong thư mục của phiên.');
+    if (web && !this.app.session(l.sessionId).pending && cmd === 'bo') { this.app.dropWeb(l.sessionId, web.id); return this.say(chat, 'Đã bỏ, không đưa gì lên web. Bản sửa vẫn nằm trong thư mục của phiên.'); }
     if (cmd === 'phien') {
       const s = this.app.list()[Number(text) - 1];
       if (!s) return this.say(chat, 'Gõ /trangthai để xem danh sách, rồi gõ /phien kèm số thứ tự.');
@@ -177,7 +177,7 @@ export class Telegram {
       if (s.pending) parts.push(`${s.pending.why}\nGõ /duyet để làm, /bo để bỏ.`);
       else if (web && (news.includes(web))) {
         const names = web.files.slice(0, 10).map((f) => (typeof f === 'string' ? f : f.path)).join('\n');
-        if (web.state === 'cho') parts.push(`${web.error ? `${web.error}\n` : ''}Bản sửa web chờ công khai:\n${names}\nGõ /duyet để đưa lên web.`);
+        if (web.state === 'cho') parts.push(`${web.error ? `${web.error}\n` : ''}Bản sửa web chờ công khai:\n${names}\nGõ /duyet để đưa lên web, /bo để bỏ.`);
         if (web.state === 'xong') parts.push(`Đã đưa lên web ${web.site}, mở thử các trang đều chạy:\n${names}`);
       }
       const bill = news.findLast((m) => m.bill)?.bill;

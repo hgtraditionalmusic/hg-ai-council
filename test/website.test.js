@@ -211,3 +211,13 @@ test('toàn quyền và bật tự công khai thì lên web luôn, tắt thì ch
   assert.equal(b.f.read('wp-content/themes/hg/index.php'), '<h1>Cũ</h1>');
   b.app.close();
 });
+
+test('bỏ thẻ chờ công khai thì không lên web và không công khai được nữa', async () => {
+  const { f, app, id, s } = await council('app-bo', { level: 'work', auto: true });
+  const m = s.messages.at(-1);
+  app.dropWeb(id, m.id);
+  assert.equal(m.state, 'bo');
+  assert.throws(() => app.publishWeb(id, m.id));
+  assert.equal(f.read('wp-content/themes/hg/index.php'), '<h1>Cũ</h1>');
+  app.close();
+});

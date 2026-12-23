@@ -169,7 +169,7 @@ export class App extends EventEmitter {
     const level = remote && s.level === 'full' ? 'work' : s.level;
     const writes = level !== 'read' && picked.some((a) => AGENTS[a].worker);
     const signal = this.#begin(s, writes);
-    s.pending = null;
+    this.#decide(s, 'thay');
     s.paused = false;
     // 'thuong': model nhẹ, bàn một vòng. 'sau': model mặc định của từng AI, thêm vòng phản biện.
     s.thinking = thinking;
@@ -247,6 +247,14 @@ export class App extends EventEmitter {
     this.#finish(s, this.#publish(s, m));
   }
 
+  // Bỏ thẻ chờ công khai. Bản sửa vẫn nằm trong thư mục, lần sửa sau sẽ hiện lại.
+  dropWeb(id, messageId) {
+    const s = this.session(id);
+    const m = this.#webMessage(s, messageId, 'cho');
+    m.state = 'bo';
+    this.#update(s, m);
+  }
+
   undoWeb(id, messageId) {
     const s = this.session(id);
     const m = this.#webMessage(s, messageId, 'xong');
@@ -292,7 +300,7 @@ export class App extends EventEmitter {
     if (s.level === 'read') throw new UserError('Phiên đang ở mức chỉ đọc. Đổi mức quyền rồi duyệt lại.');
     const level = remote && s.level === 'full' ? 'work' : s.level;
     const signal = this.#begin(s, true);
-    s.pending = null;
+    this.#decide(s, 'lam');
     this.#note(s, 'Bạn đã duyệt phương án. Nhóm bắt đầu làm.');
     const material = new Material({ folder: s.folder, dir: this.#webDir(s), signal }).restore(p.material);
     const council = this.#makeCouncil(s, { ...p, level, signal, material, site: this.website.uses(s.folder, p.request) ? this.#siteFor(s, signal) : null });
@@ -302,11 +310,18 @@ export class App extends EventEmitter {
   reject(id) {
     const s = this.session(id);
     if (!s.pending) return;
-    s.pending = null;
+    this.#decide(s, 'bo');
     s.status = 'idle';
     this.#note(s, 'Đã bỏ phương án này.');
     this.#changed(s);
     this.#next(s);
+  }
+
+  // Khép phương án đang chờ và ghi lại kết cục, để thẻ của nó không còn trông như đang đòi duyệt.
+  #decide(s, decision) {
+    const m = s.pending && s.messages.findLast((x) => x.kind === 'plan');
+    s.pending = null;
+    if (m) { m.decision = decision; this.#update(s, m); }
   }
 
   #begin(s, writes) {

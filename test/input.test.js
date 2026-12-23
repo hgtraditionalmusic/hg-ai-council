@@ -73,6 +73,7 @@ test('hàng chờ không nhảy qua phương án đang chờ duyệt', async () 
   app.send(id, { text: 'một', agents: ['claude'] });
   app.send(id, { text: 'hai', agents: ['claude'] });
   await until(() => calls.length === 1);
+  s.messages.push({ id: 'pa', role: 'result', kind: 'plan', text: 'x', agreed: false, tasks: [] });
   s.pending = { why: 'chờ', plan: { plan: 'x', tasks: [] }, team: ['claude'] };
   calls[0].reply();
   await until(() => s.status === 'waiting');
@@ -80,6 +81,8 @@ test('hàng chờ không nhảy qua phương án đang chờ duyệt', async () 
   assert.equal(calls.length, 1);
   assert.throws(() => app.resumeQueue(id), /duyệt/);
   app.reject(id);
+  assert.equal(s.pending, null);
+  assert.equal(s.messages.find((m) => m.id === 'pa').decision, 'bo');
   await until(() => calls.length === 2);
   app.close();
 });

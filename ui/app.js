@@ -373,8 +373,19 @@ $('composer').onsubmit = act(async (e) => {
   } finally { sending = false; files.forEach((f) => { f.sent = null; }); drawFiles(); }
 });
 $('stop').onclick = act(() => api(`sessions/${current.id}/stop`, {}));
-$('approve').onclick = act(() => api(`sessions/${current.id}/approve`, {}));
-$('reject').onclick = act(() => api(`sessions/${current.id}/reject`, {}));
+// Bấm là khung mất ngay. Sau đó tải lại phiên, để đúng cả khi luồng tin bị đứt; máy chủ từ chối thì khung hiện lại.
+const decide = (what) => act(async () => {
+  const { id } = current;
+  $('pending').hidden = true;
+  try { await api(`sessions/${id}/${what}`, {}); } finally {
+    const [now, next] = await Promise.all([api(`sessions/${id}`), api('state')]);
+    state.sessions = next.sessions;
+    if (current?.id === id) { current = now; drawHead(); drawLog(); }
+    drawSessions();
+  }
+});
+$('approve').onclick = decide('approve');
+$('reject').onclick = decide('reject');
 $('new').onclick = newSession;
 $('open-side').onclick = () => $('side').classList.add('open');
 $('close-side').onclick = () => $('side').classList.remove('open');
@@ -421,7 +432,7 @@ function drawLog() {
 }
 
 function message(m) {
-  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.state, m.ms, m.bill, current.status]);
+  const key = JSON.stringify([m.status, m.text, m.tools, m.error, m.undo, m.state, m.ms, m.bill, m.decision, waits(m), m.kind === 'plan' && asked(m), current.status]);
   const hit = cache.get(m.id);
   if (hit?.key === key) return hit.node;
   const node = buildMessage(m);
@@ -472,7 +483,7 @@ function body(m) {
 function webCard(m) {
   const mark = { A: 'thêm', M: 'sửa' };
   const site = m.site.replace(/^https?:\/\//, '');
-  const title = { cho: `Sẵn sàng đưa lên ${site}`, 'dang-dua': `Đang đưa lên ${site}…`, xong: `Đã công khai trên ${site}`, 'da-tra-lai': `Đã trả ${site} về bản trước`, cu: 'Đã có bản thay đổi mới hơn ở dưới' }[m.state];
+  const title = { cho: `Sẵn sàng đưa lên ${site}`, 'dang-dua': `Đang đưa lên ${site}…`, xong: `Đã công khai trên ${site}`, 'da-tra-lai': `Đã trả ${site} về bản trước`, cu: 'Đã có bản thay đổi mới hơn ở dưới', bo: 'Không đưa lên web' }[m.state];
   const busy = current.status === 'running';
   return h('section', { class: `result${m.error || m.merge.length ? ' warn' : ''}` }, h('h2', {}, title),
     m.state === 'cho' && !m.error ? h('p', {}, `Có ${m.files.length} thay đổi trong thư mục web, chưa đưa lên. Ứng dụng sẽ sao lưu trước và tự trả lại bản cũ nếu web lỗi.`) : null,
@@ -484,22 +495,36 @@ function webCard(m) {
     m.state === 'cho' && !m.merge.length ? h('button', { class: 'primary', disabled: busy, onclick: act(async () => {
       if (confirm(`Đưa ${m.files.length} thay đổi lên ${site}? Khách sẽ thấy ngay.`)) await api(`sessions/${current.id}/publish`, { messageId: m.id });
     }) }, 'Công khai lên web') : null,
+    m.state === 'cho' ? h('button', { disabled: busy, onclick: act(() => api(`sessions/${current.id}/drop-web`, { messageId: m.id })) }, 'Bỏ') : null,
     m.state === 'xong' ? h('button', { disabled: busy, onclick: act(async () => {
       if (confirm(`Trả ${site} về bản trước lần đưa lên này?`)) await api(`sessions/${current.id}/unpublish`, { messageId: m.id });
     }) }, 'Trả web về bản trước') : null);
 }
 
-function resultCard(m) {
-  if (m.kind === 'web') return webCard(m);
+function planCard(m) {
   const md = h('div', { class: 'md' });
   md.append(markdown(m.text));
-  if (m.kind === 'plan') {
-    return h('section', { class: `result${m.agreed ? '' : ' warn'}` },
-      h('h2', {}, !m.agreed ? 'Nhóm chưa chốt được phương án' : m.votes?.every((v) => v.agree) ? 'Cả nhóm đã thống nhất' : 'Nhóm đã chốt theo đa số'), md,
-      m.tasks.length ? h('ul', { class: 'tasks' }, ...m.tasks.map((t) => h('li', {}, h('strong', {}, agent(t.agent).name), `: ${t.title}`))) : null,
-      m.notes ? h('p', { class: 'votes' }, `Giao kèm cho người làm: ${m.notes}`) : null,
-      m.reason ? h('p', { class: 'votes' }, `Ý kiến còn lại: ${m.reason}`) : null);
+  return h('section', { class: `result${m.agreed ? '' : ' warn'}` },
+    h('h2', {}, !m.agreed ? 'Nhóm chưa chốt được phương án' : m.votes?.every((v) => v.agree) ? 'Cả nhóm đã thống nhất' : 'Nhóm đã chốt theo đa số'), md,
+    m.tasks.length ? h('ul', { class: 'tasks' }, ...m.tasks.map((t) => h('li', {}, h('strong', {}, agent(t.agent).name), `: ${t.title}`))) : null,
+    m.notes ? h('p', { class: 'votes' }, `Giao kèm cho người làm: ${m.notes}`) : null,
+    m.reason ? h('p', { class: 'votes' }, `Ý kiến còn lại: ${m.reason}`) : null);
+}
+
+// Chỉ phương án mới nhất của phiên đang chờ mới cần người dùng quyết.
+const waits = (m) => m.kind === 'plan' && !!current.pending && current.messages.findLast((x) => x.kind === 'plan') === m;
+// Sau phương án này người dùng đã ra yêu cầu khác.
+const asked = (m) => current.messages.slice(current.messages.indexOf(m) + 1).some((x) => x.role === 'user');
+const closed = (m, title, ...kids) => fold(`x${m.id}`, false, { class: 'closed' }, [title], ...kids);
+
+function resultCard(m) {
+  if (m.kind === 'web') return m.state === 'bo' || m.state === 'cu' ? closed(m, m.state === 'bo' ? 'Bản sửa web đã bỏ, không đưa lên' : 'Bản sửa web cũ, đã có bản mới hơn', webCard(m)) : webCard(m);
+  if (m.kind === 'plan' && !waits(m) && (m.decision || (!m.agreed && asked(m)))) {
+    return closed(m, { lam: 'Phương án bạn đã duyệt', bo: 'Phương án đã bỏ', thay: 'Phương án cũ, đã thay bằng yêu cầu mới' }[m.decision] || 'Phương án cũ, không cần duyệt nữa', planCard(m));
   }
+  if (m.kind === 'plan') return planCard(m);
+  const md = h('div', { class: 'md' });
+  md.append(markdown(m.text));
   const mark = { A: 'thêm', M: 'sửa', D: 'xoá' };
   return h('section', { class: `result${m.ok ? '' : ' warn'}` },
     h('h2', {}, m.ok ? 'Đã xong' : 'Xong nhưng còn vấn đề'), md,
