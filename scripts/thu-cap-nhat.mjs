@@ -58,6 +58,12 @@ while (!done && Date.now() - start < 240_000) {
   done = now.startsWith(version) && log().seen && await alive();
 }
 console.log('Tệp đã hỏi:', asked, '\nNhật ký:', log(), '\nBản đang cài:', installed(), `sau ${Math.round((Date.now() - start) / 1000)} giây`);
+if (!done && win) {
+  const ps = (c) => { try { console.log(execFileSync('powershell', ['-NoProfile', '-Command', c]).toString()); } catch (e) { console.log(e.message); } };
+  ps(`Get-CimInstance Win32_Process | ? { $_.Name -like 'HG*' } | Select ProcessId, CreationDate, CommandLine | Format-List`);
+  ps('Get-NetTCPConnection -State Listen | ? { $_.LocalAddress -eq "127.0.0.1" } | Select LocalPort, OwningProcess | Format-Table');
+  ps(`Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 5 | Format-List TimeCreated, Message`);
+}
 if (!done) { console.error('KHÔNG tự cập nhật được.'); process.exit(1); }
 if (!win) run('codesign', ['--verify', '--deep', app]);
 console.log(`Đã tự cập nhật từ 0.0.1 lên ${version} và tự mở lại.`);
