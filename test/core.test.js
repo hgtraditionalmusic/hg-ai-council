@@ -212,6 +212,11 @@ test('Codex bỏ cấu hình người dùng thì vẫn giữ sandbox của Windo
   assert.deepEqual(codexSandbox('linux', dir), []);
 });
 
+test('Hermes chạy với nguồn oneshot để tự dừng khi ứng dụng dừng', () => {
+  const a = AGENTS.hermes.cli.args({ level: 'read' });
+  assert.equal(a[a.indexOf('--source') + 1], 'oneshot');
+});
+
 test('gói không có model nhẹ thì chuyển về model mặc định, chỉ thử một lần', async () => {
   const app = newApp('d3d');
   const { id } = app.createSession(env.project);

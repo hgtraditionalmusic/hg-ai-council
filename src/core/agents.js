@@ -179,7 +179,8 @@ const hermes = {
   work: 'sửa tệp, chạy lệnh, dùng mạng',
   tiers: { light: { effort: 'low', lean: true }, mid: { effort: 'low', lean: true } },
   args({ level, model, effort, lean, resume }) {
-    const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool'];
+    // Phải là oneshot: với nguồn khác, ứng dụng dừng rồi mà Hermes vẫn chạy ngầm và chiếm hàng chờ của model trên máy.
+    const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'oneshot'];
     if (level === 'read') a.push('--toolsets', 'web');
     if (lean && level === 'work') a.push('--toolsets', 'web,terminal,file');
     if (effort) a.push('--reasoning', effort);
