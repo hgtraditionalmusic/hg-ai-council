@@ -28,8 +28,15 @@ export class Updater {
     this.justUpdated = this.log.version === version && !this.log.seen;
     this.startHidden = this.justUpdated && !!this.log.hidden;
     if (this.justUpdated) { this.log.seen = true; this.#save(); }
-    // Bản tải của lần trước không còn cần nữa.
-    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (f !== path.basename(this.logFile)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+    this.#clean();
+  }
+
+  // Xoá bản tải của lần trước. Trên Windows, bộ cài còn đang chạy lúc mở ứng dụng lại nên có thể chưa xoá được, để lần sau.
+  #clean() {
+    if (!fs.existsSync(this.dir)) return;
+    for (const f of fs.readdirSync(this.dir)) {
+      if (f !== path.basename(this.logFile)) try { fs.rmSync(path.join(this.dir, f), { recursive: true, force: true }); } catch { /* đang bị giữ */ }
+    }
   }
 
   #save() { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(this.logFile, JSON.stringify(this.log)); }
@@ -46,6 +53,7 @@ export class Updater {
   async check({ asked = false } = {}) {
     if (this.busy || this.status.state === 'san-sang' || (!asked && !this.enabled())) return this.status;
     this.busy = true;
+    this.#clean();
     try {
       const res = await this.fetchFn(`${this.home}/download/cap-nhat-${this.target.split('-')[0]}.json`, { signal: AbortSignal.timeout(30_000), cache: 'no-store' });
       if (res.status === 404) { this.#set({ state: 'moi-nhat', version: '' }); return this.status; } // bản mới đang được đăng dở
