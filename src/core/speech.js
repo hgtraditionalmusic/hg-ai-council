@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
 
 export const RATE = 16_000;
-const BASE = 'https://github.com/hgtraditionalmusic/hg-ai-council/releases/download/giong-noi-1';
+const BASES = ['hg-hoi-dong-ai', 'hg-ai-council'].map((repo) => `https://github.com/hgtraditionalmusic/${repo}/releases/download/giong-noi-1`);
 export const MODEL = [
   { name: 'turbo-tokens.txt', size: 816_730, sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126' },
   { name: 'turbo-decoder.int8.onnx', size: 361_080_764, sha256: '20accd02388482eb3a46bd615631adfdc85e1eb2c7db9ea3f02a40ffe6b81547' },
@@ -25,8 +25,8 @@ function forkNode() {
 }
 
 export class Speech {
-  constructor({ dir, start = forkNode, model = MODEL, base = BASE, fetchFn = fetch, onChange = () => {} }) {
-    Object.assign(this, { dir, start, model, base, fetchFn, onChange });
+  constructor({ dir, start = forkNode, model = MODEL, bases = BASES, fetchFn = fetch, onChange = () => {} }) {
+    Object.assign(this, { dir, start, model, bases, fetchFn, onChange });
     this.progress = null;
     this.error = '';
     this.waiting = new Map();
@@ -52,7 +52,11 @@ export class Speech {
       for (const f of this.model) {
         const file = path.join(this.dir, f.name);
         if (fs.existsSync(file) && fs.statSync(file).size === f.size) { done += f.size; continue; }
-        const res = await this.fetchFn(`${this.base}/${f.name}.gz`);
+        let res;
+        for (const base of this.bases) {
+          res = await this.fetchFn(`${base}/${f.name}.gz`);
+          if (res.ok) break;
+        }
         if (!res.ok) throw new Error(`Máy chủ trả về ${res.status}.`);
         const hash = crypto.createHash('sha256');
         const count = new Transform({ transform: (c, _e, cb) => {

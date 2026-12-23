@@ -12,10 +12,11 @@ const make = (o = {}) => {
   const dir = o.dir || fs.mkdtempSync(path.join(os.tmpdir(), 'cn '));
   const seen = { urls: [], installed: [], state: o.state || 'ranh' };
   const u = new Updater({
-    dir, version: o.version || '0.4.0', target: 'win-x64', enabled: () => o.enabled ?? true, canInstall: () => seen.state, home: 'https://x/releases/latest',
+    dir, version: o.version || '0.4.0', target: 'win-x64', enabled: () => o.enabled ?? true, canInstall: () => seen.state, homes: o.homes || ['https://x/releases/latest'],
     install: async (f) => { seen.installed.push(fs.readFileSync(f, 'utf8')); if (o.fail) throw new Error('không ghi được'); },
     fetchFn: async (url) => {
       seen.urls.push(url);
+      if (o.site) { const r = o.site(url); if (r) return r; }
       if (o.offline) throw new Error('mất mạng');
       return url.endsWith('.json') ? (o.missing ? new Response('', { status: 404 }) : Response.json({ version: o.latest || '0.4.1', files: { 'win-x64': o.file || good } })) : new Response(data);
     },
@@ -72,4 +73,22 @@ test('cài hỏng hai lần thì thôi, cài được thì báo một lần', as
   assert.equal(make({ dir, version: '0.4.1' }).u.justUpdated, true);
   assert.equal(make({ dir, version: '0.4.1' }).u.justUpdated, false);
   assert.deepEqual(fs.readdirSync(dir), ['cap-nhat.json']);
+});
+
+test('hỏi cả trang tải app và repo cũ: lấy bản mới nhất, một nơi hỏng thì dùng nơi kia', async () => {
+  const homes = ['https://moi/releases/latest', 'https://cu/releases/latest'];
+  const say = (v) => () => Response.json({ version: v, files: { 'win-x64': good } });
+  const gone = () => new Response('', { status: 404 });
+  const dead = () => { throw new Error('mất mạng'); };
+  for (const [moi, cu, from] of [[say('0.4.2'), say('0.4.1'), 'moi'], [say('0.4.1'), say('0.4.2'), 'cu'], [gone, say('0.4.1'), 'cu'], [dead, say('0.4.1'), 'cu'], [say('0.4.1'), gone, 'moi'], [say('0.4.1'), say('0.4.1'), 'moi'], [gone, gone, null], [say('0.4.0'), dead, null]]) {
+    const { u, seen } = make({ homes, site: (url) => (url.endsWith('.json') ? (url.includes('//moi/') ? moi : cu)() : null) });
+    await u.check({ asked: true });
+    await new Promise(setImmediate);
+    assert.equal(seen.installed.length, from ? 1 : 0);
+    if (from) assert.ok(seen.urls.at(-1).startsWith(`https://${from}/releases/download/v`), seen.urls.at(-1));
+    else assert.equal(u.status.error, '');
+  }
+  const { u } = make({ homes, site: dead });
+  await u.check({ asked: true });
+  assert.match(u.status.error, /mất mạng/);
 });

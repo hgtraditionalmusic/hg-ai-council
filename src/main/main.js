@@ -61,7 +61,7 @@ async function main() {
   // Chỉ bản đã đóng gói mới tự cập nhật. Cài lúc không AI nào làm việc và không ai đang dùng cửa sổ.
   const updater = electron.isPackaged && ['win32', 'darwin'].includes(process.platform) ? new Updater({
     dir: path.join(dataDir, 'cap-nhat'), version: electron.getVersion(), target: `${process.platform === 'win32' ? 'win' : 'mac'}-${process.arch}`,
-    enabled: () => app.settings.autoUpdate, home: updateHome,
+    enabled: () => app.settings.autoUpdate, homes: updateHome && [updateHome],
     canInstall: () => (app.jobs.size || app.speech.status.progress !== null ? 'ban' : !win?.isVisible() || win.isMinimized() || powerMonitor.getSystemIdleTime() >= 300 ? 'ranh' : 'dang-dung'),
     install: (file) => install(file, () => electron.quit()),
     onChange: () => app.emit('event', { type: 'settings' }),

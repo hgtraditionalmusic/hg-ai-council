@@ -1,0 +1,119 @@
+# HG Hội Đồng AI
+
+Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigravity, Hermes, ChatGPT và Gemini.
+
+- **Ra lệnh riêng:** chọn một AI, chỉ AI đó trả lời.
+- **Làm việc chung:** bật công tắc, các AI được chọn cùng bàn bạc, thống nhất một phương án, chia nhau làm, rồi một AI kiểm tra kết quả.
+- **Xem trang web thật:** nhắc tới một trang web thì ứng dụng tự mở, chụp ở khổ máy tính và điện thoại, rồi đưa cho cả nhóm cùng xem.
+- **Gửi tiếp khi đang chạy:** yêu cầu mới vào hàng chờ và tự chạy khi tới lượt. Kèm được ảnh, video và tệp.
+- **Nói để nhập:** bấm micro rồi nói tiếng Việt hoặc tiếng Anh. Tiếng nói được chép ngay trên máy.
+- **Từ xa:** ra lệnh từ điện thoại qua trình duyệt hoặc Telegram, máy tính ở nhà làm việc.
+
+## Video giới thiệu
+
+| Tiếng Việt, 1 phút 17 giây | English, 1 min 19 s |
+|---|---|
+| [![Xem video tiếng Việt](video/hg-hoi-dong-ai-vi.jpg)](video/hg-hoi-dong-ai-vi.mp4) | [![Watch in English](video/hg-hoi-dong-ai-en.jpg)](video/hg-hoi-dong-ai-en.mp4) |
+
+Video quay giao diện thật với câu trả lời mẫu, thời gian chờ AI đã rút ngắn.
+
+## Tải và cài
+
+**[Tải bản mới nhất](https://github.com/hgtraditionalmusic/hg-hoi-dong-ai/releases/latest)** rồi chọn đúng tệp cho máy của bạn:
+
+| Máy | Tệp |
+|---|---|
+| Windows 10, 11 | `win-x64.exe` |
+| Mac chip Apple (M1 trở lên) | `mac-arm64.dmg` |
+| Mac Intel | `mac-x64.dmg` |
+
+Bản cài chưa ký số nên lần mở đầu máy sẽ cảnh báo. Chỉ tải từ trang này.
+
+- **Windows:** bấm **More info**, rồi **Run anyway**.
+- **Mac:** kéo ứng dụng vào thư mục Applications rồi mở. Bị chặn thì vào **System Settings**, **Privacy & Security**, bấm **Open Anyway**.
+
+Chỉ cần cài một lần. Từ bản 0.4.0, ứng dụng tự tải và tự cài bản mới lúc không có AI nào làm việc và bạn không dùng cửa sổ. Muốn cài ngay thì bấm **Cập nhật ngay** khi có báo. Có thể tắt trong **Cài đặt**.
+
+Mỗi người dùng tài khoản AI của chính mình. Ứng dụng miễn phí, không được sửa đổi hay phân phối lại, xem [giấy phép](LICENSE.md). Bản cài có khoá: phần mã bên trong bị thay đổi thì ứng dụng không mở. Muốn chia sẻ, hãy gửi đường dẫn trang này.
+
+## Ứng dụng kết nối bằng cách nào
+
+Ứng dụng chạy các công cụ dòng lệnh chính thức đã cài trên máy, bằng tài khoản đã đăng nhập sẵn. Ứng dụng không đọc và không giữ mật khẩu hay token của AI nào, và tự bỏ các khoá API trả phí khỏi môi trường để không phát sinh tiền theo API.
+
+| AI | Công cụ | Vai trò | Lượt dùng |
+|---|---|---|---|
+| Claude | `claude` | Bàn bạc và làm việc | Gói Claude |
+| Codex | `codex` | Bàn bạc và làm việc | Gói ChatGPT |
+| Antigravity | `agy` | Bàn bạc và làm việc | Tài khoản Google |
+| Hermes | `hermes` | Bàn bạc và làm việc | Model cài trên máy |
+| ChatGPT | `codex` ở mức chỉ đọc | Chỉ tư vấn | Chung với Codex |
+| Gemini | `agy` ở mức chỉ đọc | Chỉ tư vấn | Chung với Antigravity |
+
+Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai hãng không mở cổng cho việc đó. Google đã ngừng Gemini CLI cho tài khoản cá nhân từ 18/06/2026, nên Gemini đi qua Antigravity.
+
+## Bắt đầu
+
+1. Cài các công cụ muốn dùng và đăng nhập mỗi công cụ một lần: `claude`, `codex login`, `agy`, `hermes setup`.
+2. Mở ứng dụng, vào **Cài đặt và kết nối**, bấm **Kiểm tra tất cả**. Ứng dụng gọi thử từng AI bằng một câu thật.
+3. Chọn thư mục làm việc, chọn AI, gõ việc cần làm.
+
+## Làm việc chung diễn ra thế nào
+
+1. **Đề xuất:** mỗi AI nghĩ độc lập.
+2. **Phản biện:** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
+3. **Phương án chung:** AI chủ trì hợp nhất và chia việc.
+4. **Biểu quyết:** còn phản đối thì sửa và biểu quyết lại, tối đa ba vòng ở mức Kỹ, hai vòng ở mức Nhanh.
+5. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
+6. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
+
+Bốn bước đầu chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Mỗi AI cũng được cho biết cả nhóm làm được gì. Người đồng ý có thể kèm lời nhắc, và lời nhắc đó được giao cho người làm.
+
+ Nhóm chỉ tự làm khi có ít nhất một AI khác ngoài chủ trì đồng ý và không còn ai phản đối. Trường hợp khác, ứng dụng dừng lại chờ duyệt. AI quá chậm thì vòng đó nhóm đi tiếp, không chờ quá lâu sau khi đã có AI khác trả lời. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+
+Một việc làm chung với ba AI tốn khoảng 12 lượt gọi. Chọn mức bàn bạc **Nhanh** để bỏ vòng phản biện.
+
+## Quyền và an toàn
+
+| Mức | Ý nghĩa |
+|---|---|
+| Chỉ đọc | AI chỉ đọc và trả lời |
+| Sửa trong thư mục (mặc định) | AI làm việc theo sandbox của từng công cụ, có mạng để cài gói và gọi trang web |
+| Toàn quyền | AI chạy mọi lệnh. Chỉ bật được trên máy tính, và lệnh từ điện thoại không bao giờ dùng mức này |
+
+- Riêng Hermes không có sandbox theo thư mục. Ở mức giữa, Hermes chỉ có cơ chế hỏi duyệt lệnh nguy hiểm của chính nó.
+- Sau mỗi việc chung, ứng dụng hiện đúng các tệp đã đổi và có nút **Hoàn tác thay đổi**. Tệp được sửa tiếp sau đó được giữ nguyên. Cần có `git`. Không hoàn tác được tệp bị `.gitignore` bỏ qua, tệp bí mật như `.env`, và thư mục quá 400 MB hoặc 20.000 tệp.
+- Hoàn tác không áp dụng cho lệnh riêng từng AI.
+
+## Sửa và công khai website
+
+Mở **Cài đặt**, chọn **Nối website** rồi nhập tài khoản FTP của hosting. Nên tạo riêng một tài khoản FTP chỉ mở thư mục website. Muốn sửa cả chữ trên trang WordPress thì điền thêm mật khẩu ứng dụng của WordPress.
+
+Từ đó, khi yêu cầu nhắc tới địa chỉ website, ứng dụng tải mã nguồn mới nhất vào thư mục `web`. Nhóm sửa ở đó, rồi thẻ kết quả có nút **Công khai lên web**. Phiên **Toàn quyền** có thể bật chế độ tự công khai khi nhóm đã thống nhất và bước kiểm tra đạt.
+
+- **Trước khi đưa lên:** so với bản đang chạy và sao lưu về máy. Có người sửa web trong lúc đó thì dừng lại, không ghi đè.
+- **Sau khi đưa lên:** mở lại trang chủ và vài trang chính. Trang báo lỗi, mất nội dung hoặc bị đứng thì tự trả lại bản cũ. Nút **Trả web về bản trước** dùng được về sau.
+- **Mật khẩu** được hệ điều hành mã hoá, chỉ ứng dụng dùng, không gửi cho AI. Đường truyền FTP bắt buộc mã hoá.
+- **Không đụng tới** `wp-config.php`, `.htaccess`, tệp khoá, lõi WordPress, và không xoá gì trên web. Mã nguồn tải về được gửi cho AI đọc, nên đừng ghi thẳng mật khẩu hay khoá API trong mã giao diện và plugin.
+- **Chưa làm được:** xoá bộ nhớ đệm của máy chủ, và sửa trang dựng bằng Elementor. Kiểm tra tự động chỉ bắt được lỗi nặng, nên vẫn cần tự xem lại giao diện.
+
+## Hàng chờ, tệp đính kèm và giọng nói
+
+- **Hàng chờ:** đang chạy vẫn gửi tiếp được. Bấm Dừng, gặp lỗi hoặc có phương án chờ duyệt thì hàng chờ đứng yên, không tự tốn thêm lượt.
+- **Tệp đính kèm:** kéo thả, dán hoặc bấm nút kẹp giấy, tối đa 2 GB mỗi tệp. Video được tách thành tối đa 12 khung hình và phần lời nói, vì phần lớn AI chỉ xem được ảnh. Hermes không xem được ảnh. Xoá phiên thì tệp đính kèm bị xoá theo.
+- **Giọng nói:** lần đầu cần tải khoảng 600 MB, chiếm 1 GB ổ đĩa. Dùng Whisper large-v3-turbo chạy bằng CPU. Tên riêng và chỗ ồn có thể sai, nên lời chép hiện trong ô nhập để sửa trước khi gửi. Trên điện thoại, dùng nút micro của bàn phím.
+
+## Điều khiển từ điện thoại
+
+Mặc định tắt. Bật trong **Cài đặt**, rồi quét mã QR. Mã dùng một lần và hết hạn sau 5 phút. Gỡ thiết bị bất cứ lúc nào.
+
+- **Ở mọi nơi:** cài [Tailscale](https://tailscale.com/download) trên máy tính và điện thoại, cùng một tài khoản. Đường truyền được mã hoá.
+- **Trong nhà:** dùng chung Wi-Fi. Đường truyền không mã hoá, chỉ dùng với mạng tin cậy. Windows có thể hỏi cho phép qua tường lửa.
+- **Telegram:** tạo bot với @BotFather, dán token, rồi quét mã QR và bấm Start. Nhắn `/chung` để giao cho cả nhóm, `/duyet` để duyệt phương án hoặc đưa bản sửa lên web. Nội dung đi qua máy chủ Telegram.
+
+Máy tính phải bật và ứng dụng phải đang chạy. Đóng cửa sổ thì ứng dụng thu xuống khay.
+
+## English
+
+HG Hoi Dong AI is a free Windows and Mac app that lets you command Claude, Codex, Antigravity, Hermes, ChatGPT and Gemini one at a time, or as a council that debates, votes on one plan, splits the work and checks the result. It drives the official command-line tools with your own accounts. The interface is in Vietnamese.
+
+[Download the latest release](https://github.com/hgtraditionalmusic/hg-hoi-dong-ai/releases/latest): `win-x64.exe` for Windows, `mac-arm64.dmg` for Apple silicon, `mac-x64.dmg` for Intel Macs. The installers are not code-signed, so your system will warn you the first time. The app updates itself from then on. You may use it for free, but not modify or redistribute it. See the [license](LICENSE.md).

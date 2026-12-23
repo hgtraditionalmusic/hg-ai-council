@@ -148,7 +148,7 @@ function drawUpdate() {
   $('update').hidden = !text;
   if (text) {
     $('update').replaceChildren(text, u.state === 'san-sang' ? h('button', { onclick: act(() => api('update', {})) }, 'Cập nhật ngay') : '',
-      u.state === 'khong-cai-duoc' ? h('a', { href: 'https://github.com/hgtraditionalmusic/hg-ai-council/releases/latest', target: '_blank', rel: 'noopener' }, 'Tải tay') : '');
+      u.state === 'khong-cai-duoc' ? h('a', { href: 'https://github.com/hgtraditionalmusic/hg-hoi-dong-ai/releases/latest', target: '_blank', rel: 'noopener' }, 'Tải tay') : '');
   }
   if (u?.justUpdated) { toast(`Đã cập nhật lên bản ${state.version}.`); u.justUpdated = false; api('update', { action: 'seen' }); }
 }

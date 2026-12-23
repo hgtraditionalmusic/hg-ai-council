@@ -2,7 +2,7 @@ name: Đóng gói
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', 'tai-app/**']
   workflow_dispatch:
     inputs:
       publish:
@@ -47,12 +47,14 @@ jobs:
       - if: inputs.publish
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Có PHAT_HANH_TOKEN (chỉ được ghi vào repo tải app) thì đăng thẳng sang đó, để repo mã nguồn chuyển thành riêng tư được.
+          GH_TOKEN: ${{ secrets.PHAT_HANH_TOKEN || github.token }}
+          GH_REPO: ${{ secrets.PHAT_HANH_TOKEN && 'hgtraditionalmusic/hg-hoi-dong-ai' || github.repository }}
         run: |
           version="v$(node -p "require('./package.json').version")"
           sums="SHA256SUMS-${{ runner.os }}.txt"
           (cd dist && $(command -v sha256sum || echo "shasum -a 256") ${{ runner.os == 'Windows' && '*.exe' || '*.dmg' }} > "$sums")
-          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --latest --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
+          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --latest $([ "$GH_REPO" = "$GITHUB_REPOSITORY" ] && echo "--target $GITHUB_SHA") --title "HG Hội Đồng AI $version" \
             --notes "Máy đã cài bản 0.4.0 trở lên sẽ tự cập nhật. Cài lần đầu: Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo." || gh release view "$version" >/dev/null
           gh release upload "$version" ${{ matrix.files }} "dist/$sums" --clobber
           # Đăng sau cùng: bản đã cài chỉ thấy bản mới khi mọi tệp đã lên đủ.

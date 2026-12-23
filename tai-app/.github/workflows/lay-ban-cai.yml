@@ -1,0 +1,55 @@
+# Chép một bản đã phát hành từ repo mã nguồn sang đây, đối chiếu mã kiểm tra rồi mới đăng.
+name: Lấy bản cài
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Bản cần lấy, ví dụ v0.4.1 hoặc giong-noi-1
+        required: true
+permissions:
+  contents: write
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      FROM: https://github.com/hgtraditionalmusic/hg-ai-council/releases/download
+    steps:
+      - name: Tải và đối chiếu
+        run: |
+          mkdir tep && cd tep
+          get() { curl -fsSL --retry 3 -o "$1" "$FROM/$TAG/$1"; }
+          case "$TAG" in
+            giong-noi-*)
+              for f in LICENSE-whisper.txt turbo-tokens.txt.gz turbo-decoder.int8.onnx.gz turbo-encoder.int8.onnx.gz; do get "$f"; done
+              gzip -t ./*.gz ;;
+            v[0-9]*)
+              for os in win mac; do
+                get "cap-nhat-$os.json"
+                test "v$(jq -r .version "cap-nhat-$os.json")" = "$TAG"
+                jq -r '.files[]|[.name,.sha512]|@tsv' "cap-nhat-$os.json" | while read -r name sum; do
+                  get "$name"
+                  echo "$sum  $name" | sha512sum -c -
+                done
+              done
+              get SHA256SUMS-Windows.txt; get SHA256SUMS-macOS.txt
+              sha256sum -c SHA256SUMS-Windows.txt SHA256SUMS-macOS.txt ;;
+            *) echo "Tên bản không đúng dạng"; exit 1 ;;
+          esac
+          ls -l
+      - name: Đăng
+        run: |
+          cd tep
+          case "$TAG" in
+            giong-noi-*) title="Bộ nhận giọng nói"; notes="Ứng dụng tự tải phần này khi bấm micro lần đầu. Không cần tải tay."; latest=false ;;
+            *) title="HG Hội Đồng AI $TAG"; latest=true
+               notes="Windows: tệp .exe. Mac chip Apple: mac-arm64.dmg. Mac Intel: mac-x64.dmg. Máy đã cài bản 0.4.0 trở lên sẽ tự cập nhật. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo, xem cách mở ở trang chính." ;;
+          esac
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$title" --notes "$notes" --latest="$latest"
+          # Tệp cap-nhat đăng sau cùng, để máy đã cài chỉ thấy bản mới khi mọi tệp đã lên đủ.
+          shopt -s extglob nullglob
+          gh release upload "$TAG" !(cap-nhat-*) --clobber
+          for f in cap-nhat-*; do gh release upload "$TAG" "$f" --clobber; done

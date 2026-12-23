@@ -6,7 +6,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const HOME = 'https://github.com/hgtraditionalmusic/hg-ai-council/releases/latest';
+// Trang tải app là nơi phát hành chính. Repo mã nguồn cũ vẫn được hỏi thêm cho tới khi chuyển thành riêng tư.
+export const DOWNLOADS = 'https://github.com/hgtraditionalmusic/hg-hoi-dong-ai/releases';
+const HOMES = [`${DOWNLOADS}/latest`, 'https://github.com/hgtraditionalmusic/hg-ai-council/releases/latest'];
 const EVERY_MS = 2 * 3600_000;
 const MAX_TRIES = 2;
 
@@ -20,8 +22,8 @@ export function newer(a, b) {
 
 export class Updater {
   // install(file): cài và mở lại ứng dụng. canInstall(): lúc này cài có làm phiền ai không.
-  constructor({ dir, version, target, enabled, canInstall, install, onChange = () => {}, home = HOME, fetchFn = fetch }) {
-    Object.assign(this, { dir, version, target, enabled, canInstall, install, onChange, home, fetchFn });
+  constructor({ dir, version, target, enabled, canInstall, install, onChange = () => {}, homes = HOMES, fetchFn = fetch }) {
+    Object.assign(this, { dir, version, target, enabled, canInstall, install, onChange, homes, fetchFn });
     this.status = { state: 'moi-nhat', version: '', error: '' };
     this.logFile = path.join(dir, 'cap-nhat.json');
     try { this.log = JSON.parse(fs.readFileSync(this.logFile, 'utf8')); } catch { this.log = {}; }
@@ -55,25 +57,42 @@ export class Updater {
     this.busy = true;
     this.#clean();
     try {
-      const res = await this.fetchFn(`${this.home}/download/cap-nhat-${this.target.split('-')[0]}.json`, { signal: AbortSignal.timeout(30_000), cache: 'no-store' });
-      if (res.status === 404) { this.#set({ state: 'moi-nhat', version: '' }); return this.status; } // bản mới đang được đăng dở
-      if (!res.ok) throw new Error(`Trang tải về báo lỗi ${res.status}.`);
-      const info = await res.json();
-      const file = info.files?.[this.target];
-      if (!file || !newer(info.version, this.version)) { this.#set({ state: 'moi-nhat', version: '' }); return this.status; }
+      const found = await this.#latest();
+      if (!found) { this.#set({ state: 'moi-nhat', version: '' }); return this.status; }
+      const { info, file, home } = found;
       if (!/^[\w.-]+$/.test(file.name) || !/^[0-9a-f]{128}$/.test(file.sha512)) throw new Error('Thông tin bản mới không đúng dạng.');
       if (this.log.version === info.version && this.log.tries >= MAX_TRIES && !asked) {
         this.#set({ state: 'khong-cai-duoc', version: info.version });
         return this.status;
       }
       this.#set({ state: 'dang-tai', version: info.version, percent: 0 });
-      this.file = await this.#download(`${this.home.replace(/latest$/, '')}download/v${info.version}/${file.name}`, file);
+      this.file = await this.#download(`${home.replace(/latest$/, '')}download/v${info.version}/${file.name}`, file);
       this.#set({ state: 'san-sang', version: info.version });
       this.tryInstall();
     } catch (e) {
       this.#set({ state: 'moi-nhat', version: '', error: asked ? `Chưa kiểm tra được bản mới: ${e.message}` : '' });
     } finally { this.busy = false; }
     return this.status;
+  }
+
+  // Bản mới nhất trong các nơi phát hành. Một nơi hỏng thì vẫn dùng nơi còn lại; hỏng hết mới báo lỗi.
+  async #latest() {
+    let best = null;
+    let error = null;
+    let answered = false;
+    for (const home of this.homes) {
+      try {
+        const res = await this.fetchFn(`${home}/download/cap-nhat-${this.target.split('-')[0]}.json`, { signal: AbortSignal.timeout(30_000), cache: 'no-store' });
+        if (res.status === 404) { answered = true; continue; } // chưa có gì, hoặc bản mới đang được đăng dở
+        if (!res.ok) throw new Error(`Trang tải về báo lỗi ${res.status}.`);
+        const info = await res.json();
+        const file = info.files?.[this.target];
+        answered = true;
+        if (file && newer(info.version, best?.info.version || this.version)) best = { info, file, home };
+      } catch (e) { error = e; }
+    }
+    if (!best && error && !answered) throw error;
+    return best;
   }
 
   async #download(url, { name, sha512, size }) {
