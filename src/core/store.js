@@ -15,6 +15,7 @@ export const DEFAULTS = {
   remote: { enabled: false, address: '' },
   keepAwake: true,
   startAtLogin: false,
+  autoUpdate: true,
   telegram: { enabled: false, chats: [] },
   devices: [],
   folders: [],

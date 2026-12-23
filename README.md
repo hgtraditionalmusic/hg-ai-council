@@ -21,6 +21,8 @@ Video quay giao diện thật với câu trả lời mẫu, thời gian chờ AI
 
 Vào trang [Releases](https://github.com/hgtraditionalmusic/hg-ai-council/releases) và chọn tệp `.exe` cho Windows hoặc `.dmg` cho Mac (`arm64` cho máy chip Apple, `x64` cho máy Intel). Mỗi người dùng tài khoản AI của chính mình.
 
+Từ bản 0.4.0, ứng dụng tự tìm bản mới, tự tải và tự cài lúc không có AI nào làm việc và bạn không dùng cửa sổ, rồi tự mở lại. Muốn cài ngay thì bấm **Cập nhật ngay** khi có báo. Có thể tắt trong **Cài đặt**. Trên Mac, ứng dụng phải nằm trong thư mục Applications. Bản 0.3.0 trở về trước chưa có phần này, cần cài tay lần cuối.
+
 Được dùng miễn phí, không được sửa đổi hay phân phối lại. Xem [giấy phép](LICENSE.md). Bản cài có khoá chống sửa: phần mã bên trong bị thay đổi thì ứng dụng không mở.
 
 ## Ứng dụng kết nối bằng cách nào
@@ -120,6 +122,7 @@ npm run dist:mac   # đóng gói Mac, phải chạy trên máy Mac
 | `src/core/speech.js` | Nhận giọng nói trên máy |
 | `src/core/snapshot.js` | So sánh và hoàn tác tệp |
 | `src/core/server.js`, `telegram.js` | Giao diện, ghép đôi điện thoại, Telegram |
+| `src/core/update.js`, `src/main/install.js` | Tự tải, đối chiếu và cài bản mới |
 | `src/main/` | Vỏ Electron, chụp trang web, tách video |
 
 Bản cài chưa ký số nên Windows SmartScreen và Gatekeeper của Mac sẽ cảnh báo ở lần mở đầu.

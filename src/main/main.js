@@ -1,17 +1,21 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app as electron, BrowserWindow, Menu, utilityProcess, Tray, dialog, ipcMain, nativeImage, powerSaveBlocker, safeStorage, shell } from 'electron';
+import { app as electron, BrowserWindow, Menu, utilityProcess, Tray, dialog, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, shell } from 'electron';
 import fs from 'node:fs';
 import { AGENTS } from '../core/agents.js';
 import { App } from '../core/app.js';
 import { childEnv } from '../core/platform.js';
 import { Server } from '../core/server.js';
 import { Telegram } from '../core/telegram.js';
+import { Updater } from '../core/update.js';
+import { install } from './install.js';
 import { openMedia, registerMedia } from './media.js';
 import { viewPage } from './viewer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// Chỉ bản đóng gói để thử trong CI mới ghi updateHome vào package.json.
+const { updateHome } = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'package.json'), 'utf8'));
 const icon = path.join(here, '..', '..', 'ui', 'icon.png');
 
 registerMedia();
@@ -53,14 +57,23 @@ async function main() {
     if (electron.isPackaged) electron.setLoginItemSettings({ openAtLogin: app.settings.startAtLogin, args: ['--an'] });
   };
 
-  const server = new Server(app, { telegram, onSettings: applySettings });
+  let win = null;
+  // Chỉ bản đã đóng gói mới tự cập nhật. Cài lúc không AI nào làm việc và không ai đang dùng cửa sổ.
+  const updater = electron.isPackaged && ['win32', 'darwin'].includes(process.platform) ? new Updater({
+    dir: path.join(dataDir, 'cap-nhat'), version: electron.getVersion(), target: `${process.platform === 'win32' ? 'win' : 'mac'}-${process.arch}`,
+    enabled: () => app.settings.autoUpdate, home: updateHome,
+    canInstall: () => (app.jobs.size || app.speech.status.progress !== null ? 'ban' : !win?.isVisible() || win.isMinimized() || powerMonitor.getSystemIdleTime() >= 300 ? 'ranh' : 'dang-dung'),
+    install: (file) => install(file, () => electron.quit()),
+    onChange: () => app.emit('event', { type: 'settings' }),
+  }) : null;
+  if (updater) updater.hidden = () => !win?.isVisible();
+  const server = new Server(app, { telegram, updater, version: electron.getVersion(), onSettings: applySettings });
   const url = await server.start();
   telegram.start();
   app.on('busy', power);
   power();
 
   let quitting = false;
-  let win = null;
   const open = async () => {
     if (win) { win.show(); win.focus(); return; }
     win = new BrowserWindow({
@@ -105,8 +118,9 @@ async function main() {
   electron.on('activate', open);
   // Cửa sổ ẩn dùng để xem trang web đóng lại thì không được kéo theo cả ứng dụng.
   electron.on('window-all-closed', () => {});
-  electron.on('before-quit', () => { quitting = true; telegram.stop(); app.close(); server.stop(); });
-  if (!process.argv.includes('--an')) await open();
+  electron.on('before-quit', () => { quitting = true; updater?.stop(); telegram.stop(); app.close(); server.stop(); });
+  if (!process.argv.includes('--an') && !updater?.startHidden) await open();
+  updater?.start();
 }
 
 // Mở terminal để đăng nhập bằng chính công cụ gốc. Ứng dụng không đọc và không giữ mật khẩu hay token của AI nào.

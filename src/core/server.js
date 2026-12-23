@@ -56,8 +56,8 @@ export function addresses() {
 }
 
 export class Server {
-  constructor(app, { port = 4717, onSettings = () => {}, telegram = null } = {}) {
-    Object.assign(this, { app, port, onSettings, telegram });
+  constructor(app, { port = 4717, onSettings = () => {}, telegram = null, updater = null, version = '' } = {}) {
+    Object.assign(this, { app, port, onSettings, telegram, updater, version });
     this.token = crypto.randomBytes(32).toString('hex');
     this.pairing = new Pairing();
     this.remote = null;
@@ -206,7 +206,7 @@ export class Server {
     const localOnly = () => { if (remote) throw new UserError('Việc này chỉ làm được trên máy tính.'); };
 
     switch (route) {
-      case 'GET state': return { local: who.local, sessions: app.list(), agents: app.agents(), settings: this.#settings(who), speech: app.speech.status, home: os.homedir() };
+      case 'GET state': return { local: who.local, sessions: app.list(), agents: app.agents(), settings: this.#settings(who), speech: app.speech.status, home: os.homedir(), version: this.version, update: this.updater && { ...this.updater.status, justUpdated: this.updater.justUpdated } };
       case 'POST sessions':
         if (remote && data.folder && !app.settings.folders.includes(data.folder)) throw new UserError('Từ điện thoại chỉ mở được các thư mục đã dùng trên máy tính.');
         return { id: app.createSession(data.folder || '').id };
@@ -240,6 +240,13 @@ export class Server {
         app.store.saveSettings();
         for (const s of this.streams) if (s.device === id) s.res.end();
         return null;
+      case 'POST update': {
+        if (!this.updater) throw new UserError('Bản này không tự cập nhật được.');
+        if (data.action === 'seen') { this.updater.justUpdated = false; return null; }
+        if (data.action === 'check') return this.updater.check({ asked: true });
+        if (!this.updater.tryInstall({ now: true })) throw new UserError('Đang có AI làm việc. Ứng dụng sẽ tự cài khi việc xong và bạn không dùng cửa sổ.');
+        return null;
+      }
       case 'POST website': {
         localOnly();
         const out = await app.configureWebsite(data);
@@ -272,7 +279,7 @@ export class Server {
     if (AGENT_IDS.includes(d.lead)) s.lead = d.lead;
     if (['ky', 'nhanh'].includes(d.depth)) s.depth = d.depth;
     if (['vi', 'en'].includes(d.speechLanguage)) s.speechLanguage = d.speechLanguage;
-    for (const k of ['autoExecute', 'hermesReserve', 'keepAwake', 'startAtLogin']) if (typeof d[k] === 'boolean') s[k] = d[k];
+    for (const k of ['autoExecute', 'hermesReserve', 'keepAwake', 'startAtLogin', 'autoUpdate']) if (typeof d[k] === 'boolean') s[k] = d[k];
     if (d.models && typeof d.models === 'object') {
       for (const id of AGENT_IDS) {
         if (typeof d.models[id] !== 'string') continue;

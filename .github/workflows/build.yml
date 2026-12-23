@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, script: 'dist:win', files: 'dist/*.exe' }
-          - { os: macos-15-intel, script: 'dist:mac', files: 'dist/*.dmg' }
+          - { os: windows-latest, script: 'dist:win', files: 'dist/*.exe', json: 'dist/cap-nhat-win.json' }
+          - { os: macos-15-intel, script: 'dist:mac', files: 'dist/*.dmg', json: 'dist/cap-nhat-mac.json' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -35,6 +35,9 @@ jobs:
       - run: npx electron -- scripts/thu-trang-treo.mjs
       - run: npm run ${{ matrix.script }}
       - run: node scripts/smoke.mjs
+      - run: node scripts/phat-hanh.mjs
+      # Cài bản cũ rồi để nó tự cập nhật lên bản này. Hỏng thì không đăng, vì bản đã cài của mọi người sẽ tự nhận bản được đăng.
+      - run: node scripts/thu-cap-nhat.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: hg-hoi-dong-ai-${{ matrix.os }}
@@ -49,6 +52,8 @@ jobs:
           version="v$(node -p "require('./package.json').version")"
           sums="SHA256SUMS-${{ runner.os }}.txt"
           (cd dist && $(command -v sha256sum || echo "shasum -a 256") ${{ runner.os == 'Windows' && '*.exe' || '*.dmg' }} > "$sums")
-          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --prerelease --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
-            --notes "Bản thử. Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo." || gh release view "$version" >/dev/null
+          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --latest --target "$GITHUB_SHA" --title "HG Hội Đồng AI $version" \
+            --notes "Máy đã cài bản 0.4.0 trở lên sẽ tự cập nhật. Cài lần đầu: Windows: tệp .exe. Mac chip Apple: arm64.dmg. Mac Intel: x64.dmg. Bản cài chưa ký số nên lần mở đầu Windows hoặc Mac sẽ cảnh báo." || gh release view "$version" >/dev/null
           gh release upload "$version" ${{ matrix.files }} "dist/$sums" --clobber
+          # Đăng sau cùng: bản đã cài chỉ thấy bản mới khi mọi tệp đã lên đủ.
+          gh release upload "$version" ${{ matrix.json }} --clobber

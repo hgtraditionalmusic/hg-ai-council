@@ -96,6 +96,8 @@ const refresh = act(async () => {
   const next = await api('state');
   state.agents = next.agents;
   state.settings = next.settings;
+  state.update = next.update;
+  drawUpdate();
   drawChips();
   if ($('settings').open) drawSettings();
 });
@@ -139,7 +141,19 @@ function newSession() {
   $('text').focus();
 }
 
-function drawAll() { drawSessions(); drawHead(); drawMic(); drawChips(); drawLog(); }
+// Bản mới tự tải và tự cài lúc rảnh. Khung này chỉ để biết, hoặc để cài ngay.
+function drawUpdate() {
+  const u = state.update;
+  const text = u && { 'dang-tai': `Đang tải bản ${u.version}${u.percent ? `, ${u.percent}%` : ''}`, 'san-sang': `Bản ${u.version} đã tải xong. Sẽ tự cài khi bạn không dùng ứng dụng.`, 'dang-cai': `Đang cài bản ${u.version}, ứng dụng sẽ tự mở lại.`, 'khong-cai-duoc': `Chưa tự cài được bản ${u.version}. ${u.error}` }[u.state];
+  $('update').hidden = !text;
+  if (text) {
+    $('update').replaceChildren(text, u.state === 'san-sang' ? h('button', { onclick: act(() => api('update', {})) }, 'Cập nhật ngay') : '',
+      u.state === 'khong-cai-duoc' ? h('a', { href: 'https://github.com/hgtraditionalmusic/hg-ai-council/releases/latest', target: '_blank', rel: 'noopener' }, 'Tải tay') : '');
+  }
+  if (u?.justUpdated) { toast(`Đã cập nhật lên bản ${state.version}.`); u.justUpdated = false; api('update', { action: 'seen' }); }
+}
+
+function drawAll() { drawUpdate(); drawSessions(); drawHead(); drawMic(); drawChips(); drawLog(); }
 
 function drawSessions() {
   const label = { running: 'Đang chạy', waiting: 'Chờ bạn duyệt' };
@@ -322,7 +336,9 @@ const stopMic = act(async () => {
 });
 
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; };
-$('text').oninput = grow;
+$('text').oninput = () => { grow(); keep('draft', $('text').value); };
+// Giữ chữ đang gõ dở, phòng khi ứng dụng tự cập nhật rồi mở lại.
+$('text').value = saved('draft', '');
 $('text').onkeydown = (e) => {
   // Trên điện thoại Enter là xuống dòng. isComposing để bộ gõ tiếng Việt không gửi nhầm.
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); $('composer').requestSubmit(); }
@@ -348,6 +364,7 @@ $('composer').onsubmit = act(async (e) => {
     files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
     files = [];
     $('text').value = '';
+    keep('draft', '');
     grow();
     $('log').scrollTop = $('log').scrollHeight;
   } finally { sending = false; files.forEach((f) => { f.sent = null; }); drawFiles(); }
@@ -587,6 +604,11 @@ function drawSettings() {
         h('button', { onclick: act(async () => { teleCode = (await api('telegram', { action: 'pair' })).code; drawSettings(); }) }, 'Tạo mã ghép Telegram'));
       if (teleCode) out.push(h('p', {}, 'Nhắn cho bot: ', h('code', {}, `/ghep ${teleCode}`)));
       if (s.telegram.chats) out.push(' ', h('button', { onclick: act(async () => { await api('telegram', { action: 'forget' }); refresh(); }) }, 'Gỡ hết tài khoản'));
+    }
+    if (state.update) {
+      out.push(h('h3', {}, 'Cập nhật'), h('p', { class: 'note' }, `Đang dùng bản ${state.version}. ${state.update.error || (state.update.state === 'moi-nhat' ? 'Chưa thấy bản mới hơn.' : '')}`),
+        toggle('Tự tải và tự cài bản mới', s.autoUpdate, (v) => save({ autoUpdate: v })),
+        h('button', { onclick: act(async () => { state.update = await api('update', { action: 'check' }); drawUpdate(); drawSettings(); }) }, 'Kiểm tra ngay'));
     }
     out.push(h('h3', {}, 'Máy tính'),
       toggle('Giữ máy không ngủ khi bật điều khiển từ xa', s.keepAwake, (v) => save({ keepAwake: v })),
