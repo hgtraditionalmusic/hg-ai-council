@@ -6,6 +6,7 @@ import { afterEach, test } from 'node:test';
 import { AGENTS, geminiByKey } from '../src/core/agents.js';
 import { App } from '../src/core/app.js';
 import { askGemini } from '../src/core/gemini.js';
+import { runAgent } from '../src/core/runner.js';
 import { finished, setup } from './fake/setup.js';
 
 const env = setup();
@@ -18,7 +19,8 @@ afterEach(() => {
 });
 
 async function ask(name, { text = 'tạo tệp', level = 'work', agents = TEAM, thinking, secrets, before = () => {} } = {}) {
-  const app = new App({ dataDir: path.join(env.data, name), workspaceDir: env.root, secrets });
+  // gap 0: khoảng nghỉ giữa hai lần mở cùng một CLI chỉ cần cho CLI thật.
+  const app = new App({ dataDir: path.join(env.data, name), workspaceDir: env.root, secrets, run: (o) => runAgent({ ...o, gap: 0 }) });
   await before(app);
   const { id } = app.createSession(env.project);
   app.setLevel(id, level);
