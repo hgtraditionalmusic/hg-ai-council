@@ -3,7 +3,7 @@
 Một ứng dụng cho Windows và Mac để ra lệnh cho Claude, Codex, Antigravity, Hermes, ChatGPT và Gemini.
 
 - **Ra lệnh riêng:** chọn một AI, chỉ AI đó trả lời.
-- **Làm việc chung:** bật công tắc, các AI được chọn cùng bàn bạc, thống nhất một phương án, chia nhau làm, rồi một AI kiểm tra kết quả.
+- **Làm việc chung:** bật công tắc, ChatGPT và Gemini bàn, chốt một phương án. Claude, Codex, Antigravity nghiệm thu, chia nhau làm, rồi một AI kiểm tra kết quả.
 - **Xem trang web thật:** nhắc tới một trang web thì ứng dụng tự mở, chụp ở khổ máy tính và điện thoại, rồi đưa cho cả nhóm cùng xem.
 - **Gửi tiếp khi đang chạy:** yêu cầu mới vào hàng chờ và tự chạy khi tới lượt. Kèm được ảnh, video và tệp.
 - **Nói để nhập:** bấm micro rồi nói tiếng Việt hoặc tiếng Anh. Tiếng nói được chép ngay trên máy.
@@ -27,18 +27,18 @@ Từ bản 0.4.0, ứng dụng tự tìm bản mới, tự tải và tự cài l
 
 ## Ứng dụng kết nối bằng cách nào
 
-Ứng dụng chạy các công cụ dòng lệnh chính thức đã cài trên máy, bằng tài khoản đã đăng nhập sẵn. Ứng dụng không đọc và không giữ mật khẩu hay token của AI nào, và tự bỏ các khoá API trả phí khỏi môi trường để không phát sinh tiền theo API.
+Ứng dụng chạy các công cụ dòng lệnh chính thức đã cài trên máy, bằng tài khoản đã đăng nhập sẵn. Trừ khoá API Gemini do bạn tự dán vào, được mã hoá trên máy, ứng dụng không đọc và không giữ mật khẩu hay token của AI nào, và tự bỏ các khoá API trả phí khỏi môi trường để không phát sinh tiền theo API.
 
 | AI | Công cụ | Vai trò | Lượt dùng |
 |---|---|---|---|
-| Claude | `claude` | Bàn bạc và làm việc | Gói Claude |
-| Codex | `codex` | Bàn bạc và làm việc | Gói ChatGPT |
-| Antigravity | `agy` | Bàn bạc và làm việc | Tài khoản Google |
-| Hermes | `hermes` | Bàn bạc và làm việc | Model cài trên máy |
-| ChatGPT | `codex` ở mức chỉ đọc | Chỉ tư vấn | Chung với Codex |
-| Gemini | `agy` ở mức chỉ đọc | Chỉ tư vấn | Chung với Antigravity |
+| Claude | `claude` | Nghiệm thu và làm việc | Gói Claude |
+| Codex | `codex` | Nghiệm thu và làm việc | Gói ChatGPT |
+| Antigravity | `agy` | Nghiệm thu và làm việc | Tài khoản Google |
+| Hermes | `hermes` | Nghiệm thu và làm việc | Model cài trên máy |
+| ChatGPT | `codex` ở mức chỉ đọc | Bàn và tư vấn | Chung với Codex |
+| Gemini | Khoá API Gemini, hoặc `agy` ở mức chỉ đọc | Bàn và tư vấn | Có khoá thì riêng, không có thì chung với Antigravity |
 
-Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai hãng không mở cổng cho việc đó. Google đã ngừng Gemini CLI cho tài khoản cá nhân từ 18/06/2026, nên Gemini đi qua Antigravity.
+Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai hãng không mở cổng cho việc đó. Google đã ngừng Gemini CLI cho tài khoản cá nhân từ 18/06/2026, nên Gemini đi qua Antigravity, hoặc đi bằng khoá API lấy miễn phí ở [Google AI Studio](https://aistudio.google.com/apikey) rồi dán vào **Cài đặt**. Có khoá thì yêu cầu và trích tệp trong thư mục đang mở được gửi thẳng tới Google. Ở bậc miễn phí, Google được dùng nội dung đó để cải thiện sản phẩm và các model mới không được tìm web. Khoá có gắn thanh toán thì Google tính tiền.
 
 ## Bắt đầu
 
@@ -48,27 +48,33 @@ Các đoạn chat trên web ChatGPT hay Gemini không hiện ở đây, vì hai 
 
 ## Làm việc chung diễn ra thế nào
 
-1. **Đề xuất:** mỗi AI nghĩ độc lập.
-2. **Phản biện (chỉ ở mức Chuyên sâu):** mỗi AI đọc phương án của các AI khác, đã ẩn tên tác giả.
-3. **Phương án chung:** AI chủ trì hợp nhất và chia việc.
-4. **Biểu quyết:** đúng một lần, chốt theo đa số. Ý phản đối còn lại được ghi vào kết quả và giao kèm cho người làm.
-5. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
-6. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
+**Tầng bàn: ChatGPT và Gemini**
 
-Bốn bước đầu chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Mỗi AI cũng được cho biết cả nhóm làm được gì. Người đồng ý có thể kèm lời nhắc, và lời nhắc đó được giao cho người làm.
+1. **Đề xuất:** mỗi AI nghĩ độc lập. Ở mức Chuyên sâu, hai AI còn phản biện phương án của nhau.
+2. **Phương án chung:** ChatGPT hợp nhất và chia việc, Gemini xét lại. Gemini chưa đồng ý thì sửa một lần.
 
-Bằng phiếu thì theo AI chủ trì. Đa số phản đối thì ứng dụng dừng lại chờ duyệt. Ở mức Toàn quyền, nhóm chỉ tự làm khi có AI khác đồng ý và không ai phản đối. AI quá chậm thì nhóm đi tiếp, không chờ quá lâu sau khi đã có AI khác trả lời. AI hết lượt hoặc mất kết nối thì Hermes vào thay.
+**Tầng làm: Claude, Codex, Antigravity**
+
+3. **Nghiệm thu phương án:** mỗi AI xét một lần. Đa số bác bỏ thì trả về tầng bàn sửa một lần rồi nghiệm thu lại.
+4. **Chia nhau làm:** việc đụng cùng tệp thì làm lần lượt.
+5. **Kiểm tra:** AI làm ít việc nhất đối chiếu với tệp thật, sai thì trả về sửa một lần.
+
+Tới hết bước 3 chỉ được đọc. Trước bước 1, ứng dụng gom danh sách tệp trong thư mục và mở các trang web được nhắc tới (tối đa 6 trang, nhóm được xin xem thêm 6 trang cùng website), để mọi AI dựa trên cùng một dữ liệu. Ý phản đối còn lại và lời nhắc được giao kèm cho người làm.
+
+Sửa rồi mà đa số vẫn bác bỏ thì ứng dụng dừng lại chờ duyệt. Ở mức Toàn quyền, chỉ cần một AI còn phản đối là chờ duyệt. Câu hỏi không cần làm gì trên máy thì ChatGPT và Gemini trả lời luôn, không tốn lượt nghiệm thu.
+
+Một trong hai AI bàn hết lượt thì AI kia bàn tiếp. Cả hai hết lượt thì các AI còn lại tự bàn, biểu quyết rồi làm. AI ở tầng làm hết lượt thì Hermes vào thay. Muốn đổi thành phần thì bấm chọn tên AI dưới công tắc **Làm việc chung**.
 
 ## Mức suy nghĩ và token
 
 Chọn ngay cạnh công tắc **Làm việc chung**. Trên Telegram, nhắn `/thuong` hoặc `/sau`.
 
-| Mức | Model | Số lượt cho một việc chung, ba AI, một việc cần làm |
+| Mức | Model | Số lượt cho một việc chung, năm AI, một việc cần làm |
 |---|---|---|
-| Bình thường (mặc định) | Model nhẹ để bàn, hỏi đáp và kiểm tra. Model tầm trung để lập phương án và làm | 8 |
+| Bình thường (mặc định) | Model nhẹ để hỏi đáp, nghiệm thu và kiểm tra. Model tầm trung để bàn và làm | 9 |
 | Chuyên sâu | Model mặc định của từng AI | 11 |
 
-Câu hỏi không cần làm gì trên máy thì bớt hai lượt cuối. Dưới mỗi kết quả có số lượt đã gọi và số token. AI nào được ghi model riêng trong **Cài đặt** thì luôn dùng model đó.
+Đó là khi không phải sửa lần nào. Câu hỏi không cần làm gì trên máy thì chỉ tốn 4 lượt ở mức Bình thường. Dưới mỗi kết quả có số lượt đã gọi và số token. AI nào được ghi model riêng trong **Cài đặt** thì luôn dùng model đó.
 
 ## Quyền và an toàn
 

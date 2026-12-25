@@ -4,10 +4,11 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, AGENT_IDS } from './agents.js';
+import { AGENTS, AGENT_IDS, geminiByKey } from './agents.js';
 import { Cancelled, Council } from './council.js';
 import { describeFiles, readMedia, saveFile } from './files.js';
 import { SiteError, Website } from './website.js';
+import { checkGeminiKey } from './gemini.js';
 import { findUrls, Material } from './material.js';
 import { findExecutable } from './platform.js';
 import { runAgent } from './runner.js';
@@ -25,6 +26,9 @@ export class App extends EventEmitter {
     this.setMaxListeners(100);
     this.store = new Store(dataDir);
     this.run = run;
+    this.secrets = secrets;
+    this.geminiKey = '';
+    if (this.settings.geminiKey) this.#loadGemini();
     this.patience = patience; // chờ AI chậm thêm bao lâu sau khi đã có AI khác trả lời
     this.viewPage = viewPage; // chỉ có khi chạy bằng ứng dụng, vì cần trình duyệt của Electron
     this.workspaceDir = workspaceDir;
@@ -40,6 +44,28 @@ export class App extends EventEmitter {
   }
 
   get settings() { return this.store.settings; }
+
+  async #loadGemini() { this.#useGemini(await this.secrets.get('gemini')); }
+
+  #useGemini(key) {
+    this.geminiKey = key;
+    geminiByKey(!!key);
+    this.emit('event', { type: 'agents' });
+  }
+
+  // Lưu hoặc xoá khoá API Gemini. Khoá được thử với Google trước khi lưu và không bao giờ trả ra giao diện.
+  async configureGemini(value, check = checkGeminiKey) {
+    const key = String(value || '').trim();
+    if (key) {
+      if (!/^[\w.-]{20,200}$/.test(key)) throw new UserError('Khoá này không đúng dạng khoá API Gemini.');
+      try { await check(key); } catch (e) { throw new UserError(`Google không nhận khoá này. ${e.message}`); }
+    }
+    await this.secrets.set('gemini', key);
+    this.settings.geminiKey = !!key;
+    this.store.saveSettings();
+    delete this.health.gemini;
+    this.#useGemini(key);
+  }
 
   session(id) {
     const s = this.store.sessions.get(id);
@@ -379,7 +405,7 @@ export class App extends EventEmitter {
     const own = this.settings.models[agent] || '';
     const pick = !own && s.thinking !== 'sau' && !this.noTier.has(agent) ? AGENTS[agent].cli.tiers?.[tier] : null;
     const ask = (choice) => this.run({
-      agent, prompt, level, resume, dirs, signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, ...choice,
+      agent, prompt, level, resume, dirs, apiKey: agent === 'gemini' ? this.geminiKey : '', signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, ...choice,
       onEvent: (ev) => {
         if (ev.type === 'usage') { this.usage[agent] = { used: ev.used, period: ev.period }; this.emit('event', { type: 'agents' }); return; }
         if (ev.type === 'live') msg.text = ev.text;
@@ -447,7 +473,7 @@ export class App extends EventEmitter {
   // Bỏ câu đang hỏi và những gì chính AI đó đã nói, vì nó tự nhớ được.
   #history(s, from = 0, { agent = '', asked = null } = {}) {
     const lines = s.messages.slice(from)
-      .filter((m) => m !== asked && m.text && (m.role === 'user' || (m.role === 'agent' && m.status === 'done' && (m.agent !== agent || !from) && !['propose', 'critique', 'vote', 'plan'].includes(m.phase)) || m.role === 'result'))
+      .filter((m) => m !== asked && m.text && (m.role === 'user' || (m.role === 'agent' && m.status === 'done' && (m.agent !== agent || !from) && !['propose', 'critique', 'vote', 'accept', 'plan'].includes(m.phase)) || m.role === 'result'))
       .map((m) => `${m.role === 'user' ? 'Người dùng' : m.role === 'result' ? 'Cả nhóm' : AGENTS[m.agent].name}: ${withFiles(m)}`);
     return lines.join('\n\n').slice(-24_000);
   }
@@ -534,7 +560,7 @@ export class App extends EventEmitter {
   agents() {
     return AGENT_IDS.map((id) => ({
       id, name: AGENTS[id].name, worker: AGENTS[id].worker, login: AGENTS[id].login, install: AGENTS[id].install,
-      found: !!findExecutable(AGENTS[id].cli.bin), model: this.settings.models[id] || '', health: this.health[id] || null, usage: this.usage[id] || null,
+      found: (id === 'gemini' && !!this.geminiKey) || !!findExecutable(AGENTS[id].cli.bin), model: this.settings.models[id] || '', health: this.health[id] || null, usage: this.usage[id] || null,
     }));
   }
 
@@ -545,7 +571,7 @@ export class App extends EventEmitter {
     fs.mkdirSync(cwd, { recursive: true });
     this.health[agent] = { status: 'testing' };
     this.emit('event', { type: 'agents' });
-    const r = await this.run({ agent, cwd, level: 'read', model: this.settings.models[agent] || '', prompt: 'Chỉ trả lời đúng một từ: OK',
+    const r = await this.run({ agent, cwd, level: 'read', model: this.settings.models[agent] || '', apiKey: agent === 'gemini' ? this.geminiKey : '', prompt: 'Chỉ trả lời đúng một từ: OK',
       onEvent: (ev) => { if (ev.type === 'usage') this.usage[agent] = { used: ev.used, period: ev.period }; }, timeoutMs: 6 * 60_000 });
     this.health[agent] = r.ok ? { status: 'ok', ms: r.ms, at: Date.now() } : { status: 'error', error: r.error, at: Date.now() };
     this.emit('event', { type: 'agents' });

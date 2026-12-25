@@ -254,6 +254,7 @@ export class Server {
         this.#broadcast({ type: 'settings' });
         return out;
       }
+      case 'POST gemini': localOnly(); await app.configureGemini(data.key); this.#broadcast({ type: 'settings' }); return null;
       case 'POST telegram':
         localOnly();
         if (!this.telegram) throw new UserError('Bản này không hỗ trợ Telegram.');

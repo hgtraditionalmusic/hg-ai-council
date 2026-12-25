@@ -5,10 +5,11 @@ import path from 'node:path';
 import { AGENT_IDS } from './agents.js';
 
 export const DEFAULTS = {
-  team: ['claude', 'codex', 'antigravity'],
+  team: ['chatgpt', 'gemini', 'claude', 'codex', 'antigravity'], // hai AI đầu bàn, các AI sau nghiệm thu và làm
   lead: 'claude',
   autoExecute: true,      // thống nhất xong thì tự làm
   hermesReserve: true,    // có AI hết lượt thì gọi Hermes vào thay
+  geminiKey: false,       // có khoá API Gemini, khoá lưu riêng
   models: {},
   speechLanguage: 'vi',
   remote: { enabled: false, address: '' },
@@ -28,7 +29,11 @@ export class Store {
     fs.mkdirSync(this.sessionsDir, { recursive: true });
     this.sessions = new Map();
     this.timers = new Map();
-    this.settings = { ...structuredClone(DEFAULTS), ...(read(path.join(dir, 'settings.json')) || {}) };
+    const old = read(path.join(dir, 'settings.json'));
+    this.settings = { ...structuredClone(DEFAULTS), ...(old || {}) };
+    // Bản cũ chưa chia tầng bàn và tầng làm: thêm hai AI bàn vào nhóm đúng một lần.
+    if (old && !old.staged) this.settings.team = [...new Set(['chatgpt', 'gemini', ...this.settings.team])];
+    this.settings.staged = true;
     this.settings.team = this.settings.team.filter((a) => AGENT_IDS.includes(a));
     for (const f of fs.readdirSync(this.sessionsDir)) {
       if (!f.endsWith('.json')) continue;

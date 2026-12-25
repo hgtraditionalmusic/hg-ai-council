@@ -16,8 +16,8 @@ else if (/vòng phản biện/.test(prompt)) text = `Phản biện của ${tool}
 else if (/Hãy chốt MỘT phương án/.test(prompt)) {
   const workers = /chỉ được là một trong: ([^\n]+)\./.exec(prompt)[1].split(', ');
   const tasks = /câu hỏi/.test(/<yeu_cau>([\s\S]*?)<\/yeu_cau>/.exec(prompt)[1]) ? [] : workers.slice(0, 2).map((w, i) => ({ id: `t${i}`, agent: w, title: `việc ${i}`, instructions: `ghi tệp ${i}`, paths: [`f${i}.txt`] }));
-  text = `Đây là phương án:\n\`\`\`json\n${JSON.stringify({ plan: '# Kế hoạch\nLàm hai tệp {a}', tasks })}\n\`\`\``;
-} else if (/Hãy biểu quyết/.test(prompt)) text = JSON.stringify({ agree: process.env.FAKE_AGREE !== 'no', reason: 'lý do', notes: `nhắc từ ${tool}` });
+  text = `Đây là phương án:\n\`\`\`json\n${JSON.stringify({ plan: `# Kế hoạch${/<y_phan_doi>/.test(prompt) ? ' đã sửa' : ''}\nLàm hai tệp {a}`, tasks })}\n\`\`\``;
+} else if (/Hãy biểu quyết|Hãy nghiệm thu/.test(prompt)) text = JSON.stringify({ agree: process.env.FAKE_AGREE !== 'no' && !(prompt.includes(process.env.FAKE_REJECT || '(không ai)') && !/# Kế hoạch đã sửa/.test(prompt)), reason: 'lý do', notes: `nhắc từ ${tool}` });
 else if (task) { fs.writeFileSync(`${task[1].replace(/\D+/g, '') || 'x'}.txt`, `xong bởi ${tool}\n`); text = `Đã ghi tệp`; }
 else if (/người kiểm tra kết quả/.test(prompt)) text = JSON.stringify({ ok: true, problems: [], report: 'Đã tạo hai tệp.' });
 else text = `${tool} trả lời: ${prompt.slice(-200)}`;

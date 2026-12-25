@@ -1,5 +1,9 @@
 // Chế độ làm việc chung.
 //
+// Có ChatGPT hoặc Gemini trong nhóm (hai AI chỉ tư vấn) thì chia hai tầng: tầng bàn gồm ChatGPT, Gemini làm bước 1 tới 4,
+// còn ý khác nhau thì sửa một lần. Tầng làm gồm các AI còn lại nghiệm thu phương án, bác bỏ thì tầng bàn sửa một lần,
+// rồi tầng làm thực hiện và kiểm tra. Cả tầng bàn không trả lời được thì các AI còn lại tự bàn như nhóm một tầng.
+//
 //   1. Đề xuất   : mỗi AI tự nghĩ phương án, chưa thấy bài của nhau.
 //   2. Phản biện : mỗi AI đọc phương án của các AI khác rồi nêu lỗi và điểm nên lấy (chỉ ở mức Chuyên sâu).
 //   3. Hợp nhất  : AI chủ trì viết một phương án chung, kèm bảng chia việc.
@@ -31,8 +35,14 @@ export class Council {
     this.alive = [...team];
     this.reserve = reserve.filter((r) => !team.includes(r));
     this.slow = new Set();
-    this.lead = lead && team.includes(lead) ? lead : team[0];
+    this.talkers = team.filter((id) => !AGENTS[id].worker);
+    this.staged = this.talkers.length > 0 && this.talkers.length < team.length;
+    this.chair = lead;
+    this.lead = this.panel.includes(lead) ? lead : this.panel[0];
   }
+
+  // Những AI đang ngồi bàn. Nhóm một tầng thì là tất cả.
+  get panel() { return this.staged ? this.alive.filter((id) => this.talkers.includes(id)) : this.alive; }
 
   get workers() { return this.alive.filter((id) => AGENTS[id].worker); }
 
@@ -41,12 +51,12 @@ export class Council {
     if (res.kind === 'slow') {
       this.note(`${name(id)} quá chậm nên nhóm đi tiếp, vòng này không có ý kiến của ${name(id)}.`);
       this.slow.add(id);
-      if (id === this.lead) this.lead = this.alive.find((a) => !this.slow.has(a)) || id;
+      if (id === this.lead) this.lead = this.panel.find((a) => !this.slow.has(a)) || id;
       return;
     }
     this.alive = this.alive.filter((a) => a !== id);
     this.note(`${name(id)} tạm nghỉ: ${String(res.error).split('\n')[0]}`);
-    if (id === this.lead && this.alive.length) this.lead = this.alive[0];
+    if (id === this.lead && this.alive.length) this.lead = this.panel[0] || this.alive[0];
   }
 
   // Hỏi nhiều AI cùng lúc. Khi đã có người trả lời xong thì chỉ chờ những người còn lại thêm một khoảng,
@@ -116,7 +126,7 @@ ${RULES}
 
 ${this.#brief(id)}
 
-Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nhất và lý do, rủi ro chính, cách kiểm chứng kết quả. Nếu yêu cầu chỉ là câu hỏi, hãy trả lời thẳng câu hỏi.${this.deep ? '' : '\nTối đa 250 chữ. Chỉ mở tệp hay tìm web khi thiếu nó thì không trả lời được, và mở càng ít càng tốt.'}${this.#askMore()}`, { phase: 'propose', title: 'Đề xuất', level: 'read', tier: 'light', skip });
+Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nhất và lý do, rủi ro chính, cách kiểm chứng kết quả. Nếu yêu cầu chỉ là câu hỏi, hãy trả lời thẳng câu hỏi.${this.deep ? '' : `\nTối đa ${this.staged ? 400 : 250} chữ. Chỉ mở tệp hay tìm web khi thiếu nó thì không trả lời được, và mở càng ít càng tốt.`}${this.#askMore()}`, { phase: 'propose', title: 'Đề xuất', level: 'read', tier: this.staged ? 'think' : 'light', skip });
 
     const collect = async (ids) => (await this.#together(ids, async (id, skip) => {
       const res = await ask(id, skip);
@@ -124,6 +134,14 @@ Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nh�
       return { id, text: res.text };
     })).filter(Boolean);
 
+    if (this.staged) {
+      const out = await collect([...this.panel]);
+      if (out.length) return out;
+      if (this.panel.length) throw new Error('Nhóm bàn không đưa ra được đề xuất nào.');
+      this.staged = false;
+      if (this.alive.includes(this.chair)) this.lead = this.chair;
+      this.note(`${this.talkers.map(name).join(' và ')} đều không trả lời được nên lần này các AI còn lại tự bàn với nhau.`);
+    }
     const wanted = this.alive.length;
     let out = await collect([...this.alive]);
     // Có thành viên hết lượt hoặc mất kết nối thì gọi AI dự bị vào thay.
@@ -142,7 +160,7 @@ Trả lời gồm: cách hiểu yêu cầu, phương án bạn cho là tốt nh�
   }
 
   async #critique(proposals) {
-    const res = await this.#together([...this.alive], async (id, skip) => {
+    const res = await this.#together([...this.panel], async (id, skip) => {
       const others = proposals.filter((p) => p.id !== id);
       if (!others.length) return null;
       // Ẩn tên tác giả để đánh giá theo nội dung, không theo thương hiệu.
@@ -167,7 +185,8 @@ Hãy chỉ ra: lỗi sai hoặc rủi ro cụ thể trong từng phương án (k
     return res.filter(Boolean);
   }
 
-  #planPrompt(proposals, critiques) {
+  // again: { plan, votes } khi phải sửa lại phương án đã có.
+  #planPrompt(proposals, critiques, again = null) {
     const workers = this.workers;
     return `Bạn là ${name(this.lead)}, chủ trì nhóm AI. Hãy chốt MỘT phương án chung tốt nhất. Chưa sửa tệp nào.
 
@@ -178,7 +197,17 @@ ${this.#brief(this.lead)}
 ${proposals.map((p) => `<de_xuat cua="${name(p.id)}">\n${clip(p.text, 12_000)}\n</de_xuat>`).join('\n\n')}
 
 ${critiques.map((p) => `<phan_bien cua="${name(p.id)}">\n${clip(p.text, 8_000)}\n</phan_bien>`).join('\n\n')}
+${again ? `
+<phuong_an_truoc>
+${JSON.stringify({ plan: again.plan.plan, tasks: again.plan.tasks }, null, 1)}
+</phuong_an_truoc>
 
+<y_phan_doi>
+${again.votes.map((v) => `${name(v.id)}: ${[v.reason, v.notes].filter(Boolean).join('; ')}`).join('\n')}
+</y_phan_doi>
+
+Đây là lần sửa duy nhất. Hãy sửa phương án trước theo các ý phản đối có lý. Ý nào không theo thì nói rõ lý do trong "plan".
+` : ''}
 Chỉ trả về một khối JSON theo mẫu:
 {"plan": "phương án hoặc câu trả lời hoàn chỉnh cho người dùng, viết markdown", "tasks": [{"id": "t1", "agent": "${workers[0] || ''}", "title": "tên việc ngắn", "instructions": "chỉ dẫn đầy đủ để làm độc lập, gồm tiêu chí hoàn thành", "depends_on": [], "paths": ["tệp hoặc thư mục sẽ sửa, tương đối"]}]}
 
@@ -191,31 +220,81 @@ ${this.deep ? '- Tối đa 6 việc. Việc nhỏ thì chỉ cần một việc.
 - Không giao việc ngoài yêu cầu của người dùng.`;
   }
 
-  async #agree(proposals, critiques) {
+  async #draft(proposals, critiques, again) {
     let plan = null;
     while (this.alive.length && !plan) {
       const lead = this.lead;
-      plan = await this.#json(lead, this.#planPrompt(proposals, critiques), { phase: 'plan', title: 'Phương án chung', level: 'read', tier: 'mid' }, (v) => validatePlan(v, this.workers));
+      plan = await this.#json(lead, this.#planPrompt(proposals, critiques, again), { phase: 'plan', title: again ? 'Sửa phương án chung' : 'Phương án chung', level: 'read', tier: 'think' }, (v) => validatePlan(v, this.workers));
       // Chủ trì không viết đúng định dạng sau hai lần: chuyển vai cho người kế tiếp.
       if (!plan && this.lead === lead) this.#drop(lead, { error: 'không lập được phương án đúng định dạng' });
     }
     if (!plan) throw new Error('Nhóm không lập được phương án chung.');
-    const votes = await this.#vote(plan);
+    return plan;
+  }
+
+  async #agree(proposals, critiques) {
+    if (this.staged) return this.#stagedAgree(proposals, critiques);
+    const plan = await this.#draft(proposals, critiques);
+    const votes = await this.#vote(plan, this.alive.filter((id) => id !== this.lead));
     const against = votes.filter((v) => !v.agree);
     const reason = against.map((v) => `${name(v.id)}: ${v.reason}`).join('\n');
     // Chủ trì tính là một phiếu thuận. Bằng phiếu thì theo phương án của chủ trì.
     const majority = votes.length - against.length + 1 >= against.length;
     const unanimous = votes.length > 0 && !against.length;
     return {
-      ...plan, votes, agreed: this.level === 'full' ? unanimous : majority, unanimous,
-      notes: votes.map((v) => ({ id: v.id, text: [v.agree ? '' : `phản đối vì ${v.reason}`, v.notes].filter(Boolean).join('; ') })).filter((v) => v.text).map((v) => `${name(v.id)}: ${v.text}`).join('\n'),
+      ...plan, votes, agreed: this.level === 'full' ? unanimous : majority, unanimous, notes: remarks(votes),
       reason: reason || (votes.length ? '' : 'Không có AI nào khác để đối chiếu.'),
     };
   }
 
-  async #vote(plan) {
-    const res = await this.#together(this.alive.filter((id) => id !== this.lead), async (id, skip) => {
-      const v = await this.#json(id, `Bạn là ${name(id)}. Nhóm sắp chốt phương án dưới đây. Hãy biểu quyết thật lòng, chỉ một lần. Chưa sửa tệp nào.${this.deep ? '' : ' Không mở tệp, không tìm web: chỉ xét nội dung dưới đây.'}
+  async #stagedAgree(proposals, critiques) {
+    let plan = await this.#draft(proposals, critiques);
+    let votes = await this.#vote(plan, this.panel.filter((id) => id !== this.lead));
+    const redo = async (objections) => { plan = await this.#draft(proposals, critiques, { plan, votes: objections }); };
+    if (votes.some((v) => !v.agree)) {
+      await redo(votes.filter((v) => !v.agree));
+      votes = await this.#vote(plan, this.panel.filter((id) => id !== this.lead));
+    }
+    const talk = votes;
+    const settled = talk.every((v) => v.agree);
+    const reasons = (list) => list.filter((v) => !v.agree).map((v) => `${name(v.id)}: ${v.reason}`).join('\n');
+    // Câu hỏi hoặc phiên chỉ đọc thì không có gì để thực hiện, nên không tốn lượt nghiệm thu.
+    if (!plan.tasks.length || this.level === 'read') return { ...plan, votes: talk, agreed: true, unanimous: settled, notes: remarks(talk), reason: reasons(talk) };
+
+    const passed = (list) => {
+      const no = list.filter((v) => !v.agree).length;
+      return list.length > 0 && (this.level === 'full' ? !no : list.length - no >= no);
+    };
+    let checks = await this.#accept(plan);
+    if (checks.length && !passed(checks)) {
+      this.note(`${checks.filter((v) => !v.agree).map((v) => name(v.id)).join(', ')} chưa nghiệm thu, ${name(this.lead)} sửa phương án một lần.`);
+      await redo(checks.filter((v) => !v.agree));
+      checks = await this.#accept(plan);
+    }
+    const all = [...talk, ...checks];
+    return {
+      ...plan, votes: all, agreed: passed(checks) && (this.level !== 'full' || settled), unanimous: checks.length > 0 && all.every((v) => v.agree),
+      notes: remarks(all), reason: reasons(all) || (checks.length ? '' : 'Không có AI nào nghiệm thu được phương án.'),
+    };
+  }
+
+  // Những AI sẽ bắt tay vào làm xét phương án trước khi làm. Không còn ai thì gọi AI dự bị.
+  async #accept(plan) {
+    const votes = await this.#vote(plan, this.workers, 'accept');
+    if (votes.length || this.workers.length) return votes;
+    const sub = this.reserve.findIndex((r) => AGENTS[r].worker);
+    if (sub < 0) return [];
+    const [id] = this.reserve.splice(sub, 1);
+    this.note(`Gọi ${name(id)} vào thay.`);
+    this.alive.push(id);
+    // Người được giao việc đã nghỉ hết, nên giao lại cho người vào thay.
+    for (const t of plan.tasks) t.agent = id;
+    return this.#vote(plan, [id], 'accept');
+  }
+
+  async #vote(plan, ids, phase = 'vote') {
+    const res = await this.#together(ids, async (id, skip) => {
+      const v = await this.#json(id, `Bạn là ${name(id)}. ${phase === 'accept' ? `${this.talkers.map(name).join(' và ')} đã bàn và đưa ra phương án dưới đây để nhóm bạn thực hiện. Hãy nghiệm thu phương án trước khi làm, như người sẽ chịu trách nhiệm về kết quả.` : 'Nhóm sắp chốt phương án dưới đây. Hãy biểu quyết thật lòng, chỉ một lần.'} Chưa sửa tệp nào.${this.deep ? '' : ' Không mở tệp, không tìm web: chỉ xét nội dung dưới đây.'}
 
 ${RULES}
 
@@ -229,7 +308,7 @@ Phản đối khi phương án sai, thiếu yêu cầu, gây hại, chia việc 
 Không phản đối vì:
 - Lúc này bạn thiếu công cụ để tự kiểm tra, khi phương án đã giao việc kiểm tra đó cho một AI làm được.
 - Khác biệt nhỏ về cách làm, câu chữ, hay chi tiết chỉ cần nhắc thêm. Hãy đồng ý và ghi vào "notes". Ứng dụng sẽ giao kèm "notes" cho người làm như yêu cầu bắt buộc.
-Chỉ trả về JSON: {"agree": true hoặc false, "reason": "lý do ngắn, nếu phản đối thì nêu cần sửa gì", "notes": "điều người làm phải bổ sung hoặc lưu ý, để trống nếu không có"}`, { phase: 'vote', title: 'Biểu quyết', level: 'read', tier: 'light', skip },
+Chỉ trả về JSON: {"agree": true hoặc false, "reason": "lý do ngắn, nếu phản đối thì nêu cần sửa gì", "notes": "điều người làm phải bổ sung hoặc lưu ý, để trống nếu không có"}`, { phase, title: phase === 'accept' ? 'Nghiệm thu phương án' : 'Biểu quyết', level: 'read', tier: 'light', skip },
       (x) => (typeof x.agree === 'boolean' ? '' : 'thiếu "agree" kiểu true/false'));
       return v && { id, agree: v.agree, reason: String(v.reason || ''), notes: noteText(v.notes) };
     });
@@ -316,7 +395,8 @@ Làm xong, tự kiểm tra, rồi báo cáo ngắn: đã làm gì, tệp nào, k
       const change = this.snapshot ? await this.snapshot.after() : null;
       const load = (id) => results.filter((r) => r.agent === id).length;
       // Người soát là AI làm ít việc nhất, để không tự chấm bài mình khi còn lựa chọn khác.
-      const reviewer = [...this.alive].sort((a, b) => load(a) - load(b))[0];
+      const able = this.staged && this.workers.length ? this.workers : this.alive;
+      const reviewer = [...able].sort((a, b) => load(a) - load(b))[0];
       if (!reviewer) return { ok: false, change, report: 'Không còn AI nào để kiểm tra kết quả.' };
       const independent = load(reviewer) === 0;
       const v = await this.#json(reviewer, `Bạn là ${name(reviewer)}, người kiểm tra kết quả của nhóm. Không sửa tệp nào. Hãy đọc tệp thật trong thư mục để đối chiếu, đừng tin báo cáo suông.${this.deep ? '' : ' Chỉ mở tệp khi phần so sánh bên dưới chưa đủ để kết luận.'}
@@ -357,6 +437,7 @@ Chỉ trả về JSON:
   }
 }
 
+const remarks = (votes) => votes.map((v) => ({ id: v.id, text: [v.agree ? '' : `phản đối vì ${v.reason}`, v.notes].filter(Boolean).join('; ') })).filter((v) => v.text).map((v) => `${name(v.id)}: ${v.text}`).join('\n');
 const noteText = (v) => (Array.isArray(v) ? v.join('; ') : typeof v === 'string' ? v : '').trim();
 
 export class Cancelled extends Error {

@@ -212,19 +212,29 @@ $('level').onchange = act(async () => {
 function drawChips() {
   $('council').checked = council;
   const picked = council ? team : solo;
-  $('chips').replaceChildren(...state.agents.map((a) => h('button', {
+  const chip = (a) => h('button', {
     type: 'button', class: `chip${a.found ? '' : ' off'}`, 'aria-pressed': String(picked.includes(a.id)), title: a.found ? '' : `Chưa cài ${a.name} trên máy tính`,
     onclick: () => {
       if (council) team = team.includes(a.id) ? team.filter((x) => x !== a.id) : [...team, a.id];
       else { solo = [a.id]; keep('solo', solo); }
       drawChips();
     },
-  }, a.name)));
+  }, a.name);
+  const group = (label, worker) => h('div', { class: 'group' }, h('small', {}, label), ...state.agents.filter((a) => a.worker === worker).map(chip));
+  $('chips').replaceChildren(...(council ? [group('Bàn', false), group('Nghiệm thu và làm', true)] : state.agents.map(chip)));
   const names = picked.map((id) => agent(id).name);
   const low = picked.map(agent).filter((a) => a.usage?.used >= 0.9).map((a) => `${a.name} đã dùng ${Math.round(a.usage.used * 100)}% hạn mức.`).join(' ');
   $('hint').textContent = `${council
-    ? (team.length < 2 ? 'Chọn ít nhất hai AI để làm việc chung.' : `${names.join(', ')} sẽ bàn một vòng, biểu quyết rồi làm luôn.`)
+    ? councilHint()
     : `Chỉ ${names.join(', ')} trả lời.`} ${thinking === 'sau' ? 'Dùng model mạnh nên tốn nhiều token hơn.' : ''} ${low}`;
+}
+
+function councilHint() {
+  const list = (worker) => state.agents.filter((a) => a.worker === worker && team.includes(a.id)).map((a) => a.name).join(', ');
+  const [talk, work] = [list(false), list(true)];
+  if (team.length < 2) return 'Chọn ít nhất hai AI để làm việc chung.';
+  if (talk && work) return `${talk} bàn và chốt phương án. ${work} nghiệm thu rồi làm.`;
+  return work ? `${work} tự bàn, biểu quyết rồi làm luôn.` : `${talk} chỉ bàn và trả lời, không ai làm việc trên máy.`;
 }
 
 $('thinking').value = thinking;
@@ -395,7 +405,7 @@ $('close-side').onclick = () => $('side').classList.remove('open');
 let logTimer = 0;
 function scheduleLog() { if (!logTimer) logTimer = requestAnimationFrame(() => { logTimer = 0; drawLog(); }); }
 
-const PHASES = { propose: 'Đề xuất', critique: 'Phản biện', plan: 'Lập phương án chung', vote: 'Biểu quyết', task: 'Chia nhau làm', review: 'Kiểm tra kết quả' };
+const PHASES = { propose: 'Đề xuất', critique: 'Phản biện', plan: 'Lập phương án chung', vote: 'Biểu quyết', accept: 'Nghiệm thu phương án', task: 'Chia nhau làm', review: 'Kiểm tra kết quả' };
 const openState = new Map(); // giữ nguyên khối người dùng đã mở hoặc đóng khi vẽ lại
 const cache = new Map();     // tin không đổi thì dùng lại phần tử cũ
 
@@ -410,7 +420,7 @@ function drawLog() {
   if (!current?.messages.length) {
     cache.clear();
     log.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Bạn muốn giao việc gì?'),
-      h('p', {}, 'Chọn một AI ở dưới để ra lệnh riêng. Bật Làm việc chung thì các AI được chọn cùng bàn bạc, thống nhất một phương án rồi chia nhau làm.')));
+      h('p', {}, 'Chọn một AI ở dưới để ra lệnh riêng. Bật Làm việc chung thì ChatGPT và Gemini bàn, chốt một phương án, rồi các AI còn lại nghiệm thu và làm.')));
     return;
   }
   const nodes = [];
@@ -467,11 +477,11 @@ function body(m) {
   if (!m.text) return null;
   const box = h('div', { class: 'md' });
   // Hai bước này trả JSON cho máy đọc, nên hiện lại thành câu.
-  if (m.phase === 'vote' || m.phase === 'plan' || m.phase === 'review') {
+  if (m.phase === 'vote' || m.phase === 'accept' || m.phase === 'plan' || m.phase === 'review') {
     if (m.status === 'running') return null;
     try {
       const v = JSON.parse(m.text.slice(m.text.indexOf('{'), m.text.lastIndexOf('}') + 1));
-      const say = m.phase === 'vote' ? `**${v.agree ? 'Đồng ý' : 'Phản đối'}.** ${v.reason || ''}${v.notes?.length ? `\n\nNhắc thêm: ${[].concat(v.notes).join('; ')}` : ''}` : v.plan || v.report;
+      const say = m.phase === 'vote' || m.phase === 'accept' ? `**${v.agree ? (m.phase === 'accept' ? 'Đạt' : 'Đồng ý') : m.phase === 'accept' ? 'Chưa đạt' : 'Phản đối'}.** ${v.reason || ''}${v.notes?.length ? `\n\nNhắc thêm: ${[].concat(v.notes).join('; ')}` : ''}` : v.plan || v.report;
       if (typeof say === 'string') { box.append(markdown(say)); return box; }
     } catch { /* hiện nguyên văn */ }
   }
@@ -595,16 +605,18 @@ function drawSettings() {
   for (const a of state.agents) {
     const st = a.health;
     const line = !a.found ? 'Chưa cài trên máy tính.' : !st ? 'Đã cài, chưa kiểm tra.' : st.status === 'testing' ? 'Đang gọi thử…' : st.status === 'ok' ? `Hoạt động tốt, trả lời sau ${seconds(st.ms)}.` : st.error;
-    const extra = { chatgpt: ' Dùng chung đăng nhập và lượt dùng với Codex, chỉ tư vấn.', gemini: ' Dùng chung đăng nhập và lượt dùng với Antigravity, chỉ tư vấn.' }[a.id] || '';
+    const extra = { chatgpt: ' Dùng chung đăng nhập và lượt dùng với Codex, chỉ tư vấn.', gemini: s.geminiKey ? ' Dùng khoá API riêng, chỉ tư vấn.' : ' Dùng chung đăng nhập và lượt dùng với Antigravity, chỉ tư vấn. Dán khoá API để Gemini có lượt riêng.' }[a.id] || '';
     out.push(h('div', { class: 'agent' }, h('strong', {}, a.name),
       h('div', { class: 'acts' },
         a.found ? h('button', { disabled: st?.status === 'testing', onclick: () => test(a.id) }, 'Gọi thử') : h('a', { href: a.install, target: '_blank', rel: 'noopener' }, 'Hướng dẫn cài'),
-        a.found && desktop ? h('button', { onclick: () => desktop.login(a.id) }, 'Đăng nhập') : null),
+        a.found && desktop && !(a.id === 'gemini' && s.geminiKey) ? h('button', { onclick: () => desktop.login(a.id) }, 'Đăng nhập') : null),
       h('p', { class: st?.status === 'error' ? 'error' : '' }, line + extra),
       a.usage ? h('p', { class: a.usage.used >= 0.9 ? 'error' : '' }, `Đã dùng ${Math.round(a.usage.used * 100)}% hạn mức${{ seven_day: ' tuần', five_hour: ' 5 giờ' }[a.usage.period] || ''}.`) : null,
-      state.local ? h('input', { value: a.model, placeholder: 'Model (bỏ trống để dùng mặc định)', 'aria-label': `Model của ${a.name}`, onchange: (e) => save({ models: { [a.id]: e.target.value } }) }) : null));
+      state.local ? h('input', { value: a.model, placeholder: 'Model (bỏ trống để dùng mặc định)', 'aria-label': `Model của ${a.name}`, onchange: (e) => save({ models: { [a.id]: e.target.value } }) }) : null,
+      state.local && a.id === 'gemini' ? geminiKey(s) : null));
   }
   out.push(h('h3', {}, 'Làm việc chung'),
+    h('p', { class: 'note' }, 'ChatGPT và Gemini bàn, các AI còn lại nghiệm thu rồi làm. Hai AI này không dùng được thì các AI còn lại tự bàn, do AI chủ trì dưới đây dẫn dắt.'),
     choose('AI chủ trì', s.lead, state.agents.map((a) => [a.id, a.name]), (v) => save({ lead: v })),
     toggle('Thống nhất xong thì tự làm luôn', s.autoExecute, (v) => save({ autoExecute: v })),
     toggle('Có AI hết lượt thì gọi Hermes vào thay', s.hermesReserve, (v) => save({ hermesReserve: v })));
@@ -649,6 +661,16 @@ function drawSettings() {
       toggle('Tự mở khi khởi động máy', s.startAtLogin, (v) => save({ startAtLogin: v })));
   } else out.push(h('p', { class: 'note' }, 'Các cài đặt khác chỉ đổi được trên máy tính.'));
   bodyEl.replaceChildren(...out.filter(Boolean));
+}
+
+function geminiKey(s) {
+  return h('div', { class: 'key' }, h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Khoá API Gemini', placeholder: s.geminiKey ? 'Đã lưu khoá API. Dán khoá mới để thay' : 'Dán khoá API Gemini rồi nhấn Enter', onchange: act(async (e) => {
+    const key = e.target.value; e.target.value = ''; e.target.blur();
+    if (!key.trim()) return;
+    await api('gemini', { key }); toast('Đã lưu khoá Gemini.'); await refresh(); test('gemini');
+  }) }),
+  h('p', { class: 'note' }, 'Lấy khoá tại ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Google AI Studio'), '. Khoá được mã hoá trên máy này. Nội dung gửi đi gồm yêu cầu của bạn và trích tệp trong thư mục đang mở. Ở bậc miễn phí, Google được dùng nội dung đó để cải thiện sản phẩm. Khoá có gắn thanh toán: Google tính tiền theo lượt.'),
+  s.geminiKey ? h('button', { onclick: act(async () => { await api('gemini', { key: '' }); refresh(); }) }, 'Xoá khoá') : null);
 }
 
 const test = act((id) => api(`agents/${id}/test`, {}));

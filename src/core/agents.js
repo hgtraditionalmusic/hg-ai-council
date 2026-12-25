@@ -7,6 +7,7 @@
 //
 // dirs: thư mục ngoài dự án mà AI được đọc thêm (ảnh chụp trang web do ứng dụng tạo).
 // tiers: model và mức suy nghĩ dùng ở mức Bình thường. light để bàn bạc, hỏi đáp, kiểm tra; mid để lập phương án và làm việc.
+//        think: dành cho AI ngồi bàn và lập phương án, chỉ đọc nên cũng bỏ được phần nạp thừa.
 //        lean: không nạp plugin, MCP và công cụ thừa. Riêng Codex, phần nạp sẵn này đo được 40.000 tới 54.000 token mỗi lượt.
 //        Mức Chuyên sâu, hoặc người dùng tự ghi model trong Cài đặt, thì không dùng tới.
 // discuss, work: nói cho cả nhóm biết AI này làm được gì, để không ai phản đối chỉ vì đoán sai về quyền của nhau.
@@ -29,7 +30,7 @@ const claude = {
   bin: 'claude',
   discuss: 'đọc tệp và ảnh, tìm web, đọc chữ của trang web; không chạy lệnh',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  tiers: { light: { model: 'haiku', effort: 'low', lean: true }, mid: { model: 'sonnet', effort: 'medium' } },
+  tiers: { light: { model: 'haiku', effort: 'low', lean: true }, think: { model: 'sonnet', effort: 'medium', lean: true }, mid: { model: 'sonnet', effort: 'medium' } },
   args({ level, model, effort, lean, resume, dirs = [] }) {
     const a = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (level === 'read') a.push('--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
@@ -72,7 +73,7 @@ const codex = {
   bin: 'codex',
   discuss: 'đọc tệp và ảnh, chạy lệnh chỉ đọc, tìm web',
   work: 'sửa tệp trong thư mục, chạy lệnh trong sandbox, dùng mạng',
-  tiers: { light: { model: 'gpt-6-luna', effort: 'low', lean: true }, mid: { model: 'gpt-6.1-terra', effort: 'medium' } },
+  tiers: { light: { model: 'gpt-6-luna', effort: 'low', lean: true }, think: { model: 'gpt-6.1-terra', effort: 'medium', lean: true }, mid: { model: 'gpt-6.1-terra', effort: 'medium' } },
   args({ level, model, effort, lean, resume }) {
     const sandbox = { read: 'read-only', work: 'workspace-write', full: 'danger-full-access' }[level];
     const a = ['exec', '--json', '--skip-git-repo-check', '--sandbox', sandbox];
@@ -132,7 +133,7 @@ const agy = {
   bin: 'agy',
   discuss: 'đọc tệp và ảnh, tìm web; không chạy lệnh, không mở trình duyệt',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  tiers: { light: { effort: 'low' }, mid: { effort: 'medium' } },
+  tiers: { light: { effort: 'low' }, think: { effort: 'medium' }, mid: { effort: 'medium' } },
   args({ level, model, effort, resume, dirs = [] }) {
     // Không dùng -p: có -p thì agy bỏ qua stdin.
     const a = ['--output-format', 'stream-json'];
@@ -179,7 +180,7 @@ const hermes = {
   strictResume: true,
   discuss: 'tìm web, đọc nội dung ứng dụng gửi kèm; không tự mở tệp hay ảnh',
   work: 'sửa tệp, chạy lệnh, dùng mạng',
-  tiers: { light: { effort: 'low', lean: true }, mid: { effort: 'low', lean: true } },
+  tiers: { light: { effort: 'low', lean: true }, think: { effort: 'low', lean: true }, mid: { effort: 'low', lean: true } },
   args({ level, model, effort, lean, resume }) {
     // Phải là oneshot: với nguồn khác, ứng dụng dừng rồi mà Hermes vẫn chạy ngầm và chiếm hàng chờ của model trên máy.
     const a = ['chat', '--query-file', '-', '--format', 'stream-json', '--source', 'oneshot'];
@@ -208,6 +209,14 @@ const hermes = {
   },
 };
 
+// Gemini gọi thẳng bằng khoá API (gemini.js). Không qua CLI nên không tự mở được tệp.
+const geminiApi = {
+  bin: '',
+  readsFiles: false,
+  discuss: 'tìm web nếu khoá API cho phép, đọc nội dung ứng dụng gửi kèm; không tự mở tệp hay ảnh',
+  tiers: { light: { effort: 'low' }, think: { effort: 'medium' } },
+};
+
 export const AGENTS = {
   claude: { name: 'Claude', cli: claude, worker: true, login: 'claude', install: 'https://code.claude.com/docs/en/setup' },
   codex: { name: 'Codex', cli: codex, worker: true, login: 'codex login', install: 'https://developers.openai.com/codex/cli' },
@@ -224,6 +233,9 @@ export const AGENTS = {
 };
 
 export const AGENT_IDS = Object.keys(AGENTS);
+
+// Có khoá API thì Gemini đi đường riêng, không có thì đi chung với Antigravity.
+export function geminiByKey(on) { AGENTS.gemini.cli = on ? geminiApi : agy; }
 
 // Tách dòng JSON từ luồng byte. Chữ tiếng Việt nhiều byte có thể bị cắt giữa hai gói nên phải dùng StringDecoder.
 export function lineReader(onLine) {

@@ -1,5 +1,6 @@
 // Chạy một lượt của một AI và trả về kết quả thống nhất, không bao giờ ném lỗi ra ngoài.
 import { AGENTS, lineReader } from './agents.js';
+import { askGemini } from './gemini.js';
 import { childEnv, findExecutable, killTree, spawnTool } from './platform.js';
 
 // Hai bản Codex khởi động cùng lúc giẫm chân nhau khi cài skill hệ thống trên Windows,
@@ -26,7 +27,7 @@ const HINTS = {
 
 export function classify(message) {
   const m = String(message || '');
-  if (/not logged in|please run \/login|authentication required|unauthori[sz]ed|invalid api key|401\b|log ?in again|token.*(expired|revoked)/i.test(m)) return 'auth';
+  if (/not logged in|please run \/login|authentication required|unauthori[sz]ed|invalid api key|api key not valid|401\b|log ?in again|token.*(expired|revoked)/i.test(m)) return 'auth';
   if (/usage limit|rate.?limit|quota|limit reached|hit your .*limit|RESOURCE_EXHAUSTED|429\b|out of credits/i.test(m)) return 'quota';
   if (/unexpected argument|unrecognized (?:argument|option)|unknown (?:argument|option)|no such option/i.test(m)) return 'model'; // CLI đời cũ chưa có cờ này
   if (/model/i.test(m) && /not (?:found|supported|available|exist)|unsupported|unknown|invalid|no access|does not have access|không/i.test(m)) return 'model';
@@ -37,6 +38,7 @@ export function classify(message) {
 // Có CLI bị từ chối một quyền thì kết thúc luôn mà không trả lời. Nhắc lại đúng một lần trong cùng mạch,
 // chứ không nới quyền.
 export async function runAgent(options) {
+  if (options.apiKey) return runByKey(options);
   const first = await runOnce(options);
   if (first.kind !== 'denied' || !first.sessionId) return first;
   const second = await runOnce({
@@ -45,6 +47,23 @@ export async function runAgent(options) {
   });
   const add = (k) => (first.used?.[k] || 0) + (second.used?.[k] || 0);
   return { ...second, ms: first.ms + second.ms, used: first.used || second.used ? { input: add('input'), cached: add('cached'), output: add('output') } : null };
+}
+
+async function runByKey({ agent: id, apiKey, prompt, model, effort, signal, onEvent, timeoutMs = 30 * 60_000, fetchFn }) {
+  const agent = AGENTS[id];
+  const started = Date.now();
+  const limit = AbortSignal.timeout(timeoutMs);
+  const fail = (kind, error) => ({ ok: false, kind, error, text: '', ms: Date.now() - started, used: null });
+  try {
+    const { text, used } = await askGemini({ apiKey, prompt, model, effort: effort || undefined, onEvent, fetchFn, signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    return { ok: true, text, sessionId: '', ms: Date.now() - started, used };
+  } catch (e) {
+    if (signal?.aborted) return fail('cancelled', 'Đã dừng.');
+    if (limit.aborted) return fail('timeout', `${agent.name} chạy quá ${Math.round(timeoutMs / 60_000)} phút nên đã bị dừng.`);
+    const kind = classify(e.message);
+    const hint = { auth: 'Khoá API Gemini không dùng được. Dán lại khoá trong Cài đặt.', quota: 'Khoá API Gemini đã hết lượt. Bậc miễn phí có lượt mới mỗi ngày.' }[kind];
+    return fail(kind, hint ? `${hint}\n\nChi tiết: ${e.message}` : e.message);
+  }
 }
 
 async function runOnce({ agent: id, prompt, cwd, level = 'read', model = '', effort = '', lean = false, resume = '', dirs = [], signal, onEvent = () => {}, timeoutMs = 30 * 60_000, find = findExecutable, gap }) {

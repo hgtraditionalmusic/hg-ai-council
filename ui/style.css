@@ -108,6 +108,7 @@ a { color: var(--accent); }
 body.drop #composer { outline: 2px dashed var(--accent); outline-offset: -6px; }
 #hint { margin: 6px 0 0; font-size: 13px; color: var(--soft); min-height: 1.6em; }
 #chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#chips .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 12px; } #chips .group small { color: var(--soft); }
 .chip { border-radius: 99px; padding: 4px 13px; font-size: 14px; }
 .chip[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chip.off { opacity: .5; }
@@ -148,3 +149,4 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
 #update { font-size: 13.5px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
 .bill { color: var(--soft); font-size: 13px; margin: 8px 0 0; }
 #thinking { padding: 5px 8px; border-radius: 99px; }
+.key input { width: 100%; } .key { width: 100%; }
