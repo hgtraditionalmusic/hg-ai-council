@@ -9,6 +9,7 @@ import { childEnv } from '../core/platform.js';
 import { Server } from '../core/server.js';
 import { Telegram } from '../core/telegram.js';
 import { Updater } from '../core/update.js';
+import { LINK } from '../core/website.js';
 import { install } from './install.js';
 import { openMedia, registerMedia } from './media.js';
 import { viewPage } from './viewer.js';
@@ -42,7 +43,7 @@ function startSpeech(file) {
 
 async function main() {
   const dataDir = path.join(electron.getPath('userData'), 'du-lieu');
-  const app = new App({ dataDir, viewPage, openMedia, startSpeech, secrets: secrets(dataDir), workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
+  const app = new App({ dataDir, viewPage, openMedia, startSpeech, secrets: secrets(dataDir), openLink: (u) => { electron.setAsDefaultProtocolClient(LINK); return shell.openExternal(u); }, workspaceDir: path.join(electron.getPath('documents'), 'HG Hoi Dong AI') });
   const telegram = new Telegram(app, { secrets: secrets(dataDir) });
 
   let blocker = null;
@@ -114,7 +115,13 @@ async function main() {
   ipcMain.handle('open-folder', (_e, id) => shell.openPath(app.session(id).folder));
   ipcMain.handle('login', (_e, id) => { if (Object.hasOwn(AGENTS, id)) openTerminal(AGENTS[id].login); });
 
-  electron.on('second-instance', open);
+  // WordPress trả mật khẩu ứng dụng về đây sau khi người dùng bấm Chấp thuận.
+  const back = async (raw) => {
+    if (!raw?.startsWith(`${LINK}://web`)) return;
+    try { await app.finishWebsite(raw); } catch (e) { dialog.showErrorBox('Chưa nối được website', e.message); }
+  };
+  electron.on('second-instance', (_e, argv) => { open(); back(argv.find((a) => a.startsWith(`${LINK}://`))); });
+  electron.on('open-url', (e, u) => { e.preventDefault(); back(u); });
   electron.on('activate', open);
   // Cửa sổ ẩn dùng để xem trang web đóng lại thì không được kéo theo cả ứng dụng.
   electron.on('window-all-closed', () => {});

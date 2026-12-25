@@ -7,7 +7,7 @@ import path from 'node:path';
 import { AGENTS, AGENT_IDS, geminiByKey } from './agents.js';
 import { Cancelled, Council } from './council.js';
 import { describeFiles, readMedia, saveFile } from './files.js';
-import { SiteError, Website } from './website.js';
+import { SiteError, Websites } from './website.js';
 import { checkGeminiKey } from './gemini.js';
 import { findUrls, Material } from './material.js';
 import { findExecutable } from './platform.js';
@@ -21,7 +21,7 @@ export class UserError extends Error {}
 const LEVELS = ['read', 'work', 'full'];
 
 export class App extends EventEmitter {
-  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, patience, secrets = noSecrets, connectWeb,  workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
+  constructor({ dataDir, run = runAgent, viewPage = null, openMedia = null, startSpeech, patience, secrets = noSecrets, connectWeb, openLink = null, workspaceDir = path.join(os.homedir(), 'Documents', 'HG Hoi Dong AI') }) {
     super();
     this.setMaxListeners(100);
     this.store = new Store(dataDir);
@@ -33,7 +33,7 @@ export class App extends EventEmitter {
     this.viewPage = viewPage; // chỉ có khi chạy bằng ứng dụng, vì cần trình duyệt của Electron
     this.workspaceDir = workspaceDir;
     this.openMedia = openMedia;
-    this.website = new Website({ dir: path.join(dataDir, 'website'), settings: this.store.settings, secrets, viewPage, connect: connectWeb });
+    this.websites = new Websites({ dir: path.join(dataDir, 'website'), settings: this.store.settings, secrets, viewPage, connect: connectWeb, open: openLink });
     this.speech = new Speech({ dir: path.join(dataDir, 'giong-noi'), start: startSpeech, onChange: () => this.emit('event', { type: 'speech', speech: this.speech.status }) });
     this.snapshots = new Snapshots(path.join(dataDir, 'snapshots'), findExecutable('git'));
     this.jobs = new Map();   // sessionId -> AbortController
@@ -209,50 +209,64 @@ export class App extends EventEmitter {
 
   // Tải mã nguồn mới nhất trước khi nhóm làm. Không tải được thì vẫn làm tiếp phần việc không cần tới web.
   async #site(s, text, level, signal) {
-    if (level === 'read' || !this.website.uses(s.folder, text)) return null;
-    this.#note(s, `Đang tải mã nguồn mới nhất của ${this.website.host} về thư mục web.`);
-    try {
-      const r = await this.website.pull(s.folder, { signal });
-      if (signal.aborted) throw new Cancelled();
-      this.#note(s, `Đã có ${r.files} tệp mã nguồn${r.pages ? ` và nội dung ${r.pages} trang` : ''}, ${r.got} mục mới tải.${r.merge.length ? ` Web đã đổi cùng chỗ nhóm đang sửa, cần gộp: ${r.merge.join(', ')}` : ''}`);
-      return this.#siteFor(s, signal);
-    } catch (e) {
-      if (e instanceof Cancelled) throw e;
-      this.#note(s, `Chưa tải được mã nguồn web nên lần này nhóm không sửa được web: ${e.message}`);
-      return null;
+    if (level === 'read') return null;
+    const ready = [];
+    for (const w of this.websites.pick(s.folder, text)) {
+      this.#note(s, `Đang tải bản mới nhất của ${w.host} về thư mục ${w.folderName}.`);
+      try {
+        const r = await w.pull(s.folder, { signal });
+        if (signal.aborted) throw new Cancelled();
+        const have = [r.files && `${r.files} tệp mã nguồn`, r.pages && `nội dung ${r.pages} trang và bài viết`].filter(Boolean).join(' và ') || '0 tệp';
+        this.#note(s, `${w.host}: đã có ${have}, ${r.got} mục mới tải.${r.merge.length ? ` Web đã đổi cùng chỗ nhóm đang sửa, cần gộp: ${r.merge.join(', ')}` : ''}`);
+        ready.push(w);
+      } catch (e) {
+        if (e instanceof Cancelled) throw e;
+        this.#note(s, `Chưa tải được ${w.host} nên lần này nhóm không sửa được web này: ${e.message}`);
+      }
     }
+    return this.#siteFor(s, ready, signal);
   }
 
-  #siteFor(s, signal) {
-    return {
-      brief: () => this.website.brief(s.folder),
+  #siteFor(s, sites, signal) {
+    return sites.length ? {
+      sites,
+      brief: () => sites.map((w) => w.brief(s.folder)).join('\n\n'),
       more: async (texts) => {
-        try {
-          const r = await this.website.more(s.folder, texts, signal);
-          if (r) this.#note(s, `Đã tải thêm mã nguồn theo yêu cầu của nhóm: ${r.want.join(', ')}`);
-        } catch (e) { this.#note(s, `Không tải thêm được mã nguồn: ${e.message}`); }
+        for (const w of sites) {
+          // Đường dẫn có ghi thư mục của website nào thì chỉ hỏi website đó.
+          const own = texts.map((t) => t.split('\n').filter((l) => !sites.some((x) => x !== w && l.includes(`${x.folderName}/`))).join('\n'));
+          try {
+            const r = await w.more(s.folder, own, signal);
+            if (r) this.#note(s, `Đã tải thêm mã nguồn của ${w.host} theo yêu cầu của nhóm: ${r.want.join(', ')}`);
+          } catch (e) { this.#note(s, `Không tải thêm được mã nguồn của ${w.host}: ${e.message}`); }
+        }
       },
-    };
+    } : null;
   }
 
-  // Nhóm sửa xong bản sao trong web/: đưa lên ngay, hoặc hiện nút cho người dùng bấm.
-  async #offer(s, checked) {
-    const { list, refused, merge } = this.website.changes(s.folder);
-    for (const m of s.messages) if (m.kind === 'web' && m.state === 'cho') { m.state = 'cu'; this.#update(s, m); }
+  // Thẻ do bản cũ tạo chưa ghi website nào.
+  #siteOf(m) { return this.websites.get(m.siteId || new URL(m.site).hostname.replace(/^www\./, '')); }
+
+  // Nhóm sửa xong bản sao của website: đưa lên ngay, hoặc hiện nút cho người dùng bấm.
+  async #offer(s, sites, checked) { for (const w of sites) await this.#offerOne(s, w, checked); }
+
+  async #offerOne(s, w, checked) {
+    const { list, refused, merge } = w.changes(s.folder);
+    for (const m of s.messages) if (m.kind === 'web' && m.state === 'cho' && m.site === w.config.url) { m.state = 'cu'; this.#update(s, m); }
     if (!list.length && !merge.length) return;
     const m = this.#message(s, {
-      role: 'result', kind: 'web', text: '', state: 'cho', site: this.website.settings.website.url,
+      role: 'result', kind: 'web', text: '', state: 'cho', site: w.config.url, siteId: w.host, dir: w.folderName,
       files: list.slice(0, 200).map(({ path: p, status }) => ({ path: p, status })), refused: refused.slice(0, 20), merge: merge.slice(0, 20),
     });
     // Lệnh từ xa bị hạ xuống mức sửa trong thư mục, nhưng phiên đã được đặt Toàn quyền trên máy tính thì vẫn tự công khai.
-    if (checked && s.level === 'full' && this.website.settings.website.auto && !merge.length) await this.#publish(s, m);
+    if (checked && s.level === 'full' && w.config.auto && !merge.length) await this.#publish(s, m);
   }
 
   async #publish(s, m) {
     Object.assign(m, { state: 'dang-dua', error: '' });
     this.#update(s, m);
     try {
-      const r = await this.website.publish(s.folder, (t) => this.#note(s, t));
+      const r = await this.#siteOf(m).publish(s.folder, (t) => this.#note(s, t));
       Object.assign(m, { state: 'xong', backup: r.id, files: r.files, checked: r.checked, at: Date.now() });
     } catch (e) {
       Object.assign(m, { state: 'cho', error: e.message });
@@ -284,17 +298,26 @@ export class App extends EventEmitter {
   undoWeb(id, messageId) {
     const s = this.session(id);
     const m = this.#webMessage(s, messageId, 'xong');
+    const w = this.#siteOf(m);
     this.#begin(s, true);
-    this.#finish(s, this.website.undo(m.backup).then(({ restored, kept }) => {
+    this.#finish(s, w.undo(m.backup).then(({ restored, kept }) => {
       m.state = 'da-tra-lai';
       this.#update(s, m);
       this.#note(s, `Đã trả ${restored} mục trên web về bản trước.${kept.length ? ` Giữ nguyên ${kept.join(', ')} vì đã được sửa tiếp sau đó.` : ''}`);
     }));
   }
 
+  // Người dùng vừa bấm Chấp thuận trên trang WordPress.
+  async finishWebsite(raw) {
+    const host = await this.websites.linked(raw);
+    if (!host) return;
+    this.store.saveSettings();
+    this.emit('event', { type: 'website', host });
+  }
+
   async configureWebsite(data) {
     try {
-      return await this.website.configure(data);
+      return await this.websites.configure(data);
     } catch (e) {
       throw e instanceof SiteError ? new UserError(e.message) : e;
     } finally {
@@ -329,7 +352,7 @@ export class App extends EventEmitter {
     this.#decide(s, 'lam');
     this.#note(s, 'Bạn đã duyệt phương án. Nhóm bắt đầu làm.');
     const material = new Material({ folder: s.folder, dir: this.#webDir(s), signal }).restore(p.material);
-    const council = this.#makeCouncil(s, { ...p, level, signal, material, site: this.website.uses(s.folder, p.request) ? this.#siteFor(s, signal) : null });
+    const council = this.#makeCouncil(s, { ...p, level, signal, material, site: this.#siteFor(s, this.websites.pick(s.folder, p.request), signal) });
     this.#finish(s, this.#execute(s, council, { ...p.plan, unanimous: true }, level));
   }
 
@@ -464,7 +487,7 @@ export class App extends EventEmitter {
       const bad = all.find((r) => r.status === 'rejected');
       if (bad) throw bad.reason;
     } else for (const a of agents) await one(a);
-    if (ok && site) await this.#offer(s, false);
+    if (ok && site) await this.#offer(s, site.sites, false);
     if (!ok && s.queue?.length) { s.paused = true; this.#note(s, 'Hàng chờ tạm dừng vì lượt vừa rồi không AI nào trả lời được.'); }
   }
 
@@ -541,7 +564,7 @@ export class App extends EventEmitter {
       role: 'result', kind: 'report', text: out.report, ok: out.ok, reviewer: out.reviewer, independent: out.independent,
       files: c ? c.files.slice(0, 200) : null, undo: c?.files.length ? { before: c.before, after: c.after } : null,
     });
-    if (council.site) await this.#offer(s, out.ok && !!plan.unanimous); // còn ý phản đối thì không tự công khai, chờ bấm nút
+    if (council.site) await this.#offer(s, council.site.sites, out.ok && !!plan.unanimous); // còn ý phản đối thì không tự công khai, chờ bấm nút
   }
 
   async undo(id, messageId) {

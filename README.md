@@ -90,9 +90,11 @@ Chọn ngay cạnh công tắc **Làm việc chung**. Trên Telegram, nhắn `/t
 
 ## Sửa và công khai website
 
-Mở **Cài đặt**, chọn **Nối website** rồi nhập tài khoản FTP của hosting. Nên tạo riêng một tài khoản FTP chỉ mở thư mục website. Muốn sửa cả chữ trên trang WordPress thì điền thêm mật khẩu ứng dụng của WordPress.
+Nối được nhiều website. Mở **Cài đặt**, chọn **Nối website**, nhập địa chỉ rồi bấm **Nối qua WordPress**. Trình duyệt mở trang WordPress của bạn, bấm Chấp thuận là xong, và nhóm sửa được chữ trên trang và bài viết. Website chặn trang chấp thuận thì ứng dụng mở trang Hồ sơ để bạn tự tạo mật khẩu ứng dụng và dán vào. Trang dựng bằng Elementor có thể không đổi theo.
 
-Từ đó, khi yêu cầu nhắc tới địa chỉ website, ứng dụng tải mã nguồn mới nhất vào thư mục `web`. Nhóm sửa ở đó, rồi thẻ kết quả có nút **Công khai lên web**. Phiên **Toàn quyền** có thể bật chế độ tự công khai khi nhóm đã thống nhất và bước kiểm tra đạt.
+Muốn nhóm sửa cả giao diện, menu và mã nguồn thì điền thêm tài khoản FTP của hosting. Nên tạo riêng một tài khoản FTP chỉ mở thư mục website.
+
+Từ đó, khi yêu cầu nhắc tới địa chỉ hoặc tên website, ứng dụng tải bản mới nhất vào thư mục `web-<tên miền>`. Nhóm sửa ở đó, rồi thẻ kết quả có nút **Công khai lên web**. Phiên **Toàn quyền** tự công khai khi nhóm đã thống nhất và bước kiểm tra đạt, tắt được cho từng website trong Cài đặt.
 
 - **Trước khi đưa lên:** so với bản đang chạy và sao lưu về máy. Có người sửa web trong lúc đó thì dừng lại, không ghi đè.
 - **Sau khi đưa lên:** mở lại trang chủ và vài trang chính. Trang báo lỗi, mất nội dung hoặc bị đứng thì tự trả lại bản cũ. Nút **Trả web về bản trước** dùng được về sau.

@@ -19,7 +19,7 @@ export const DEFAULTS = {
   telegram: { enabled: false, chats: [] },
   devices: [],
   folders: [],
-  website: null,          // máy chủ web đã nối, mật khẩu lưu riêng
+  websites: [],           // các website đã nối, mật khẩu lưu riêng
 };
 
 export class Store {
@@ -34,6 +34,9 @@ export class Store {
     // Bản cũ chưa chia tầng bàn và tầng làm: thêm hai AI bàn vào nhóm đúng một lần.
     if (old && !old.staged) this.settings.team = [...new Set(['chatgpt', 'gemini', ...this.settings.team])];
     this.settings.staged = true;
+    // Bản cũ chỉ nối được một website.
+    if (this.settings.website) this.settings.websites = [{ ...this.settings.website, first: true }];
+    delete this.settings.website;
     this.settings.team = this.settings.team.filter((a) => AGENT_IDS.includes(a));
     for (const f of fs.readdirSync(this.sessionsDir)) {
       if (!f.endsWith('.json')) continue;

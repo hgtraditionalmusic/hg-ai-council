@@ -266,7 +266,7 @@ export class Server {
   #settings(who) {
     const { devices, telegram, ...rest } = this.app.settings;
     const base = { ...rest, telegram: { enabled: telegram.enabled, chats: telegram.chats.length } };
-    if (!who.local) return { ...base, website: rest.website && { url: rest.website.url } };
+    if (!who.local) return { ...base, websites: rest.websites.map(({ url }) => ({ url })) };
     return {
       ...base, devices: devices.map(({ id, name, at }) => ({ id, name, at })), addresses: addresses(),
       remoteUrl: this.remote ? `http://${this.remoteHost}/` : '', remoteError: this.remoteError,

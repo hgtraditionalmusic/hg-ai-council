@@ -126,7 +126,7 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
 #settings-body, #folders-body { padding: 0 20px 20px; } #folders-body { padding-top: 14px; display: grid; gap: 8px; } #folders-body button { text-align: left; }
 .agent { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: center; }
 .agent p { margin: 0; font-size: 13.5px; color: var(--soft); grid-column: 1 / -1; white-space: pre-wrap; max-height: 9em; overflow: auto; }
-.agent p.error { color: var(--bad); } .agent .acts { display: flex; gap: 6px; flex-wrap: wrap; } .agent input { grid-column: 1 / -1; }
+.agent p.error { color: var(--bad); } .agent .acts { display: flex; gap: 6px; flex-wrap: wrap; } .agent input, .agent .field { grid-column: 1 / -1; }
 .agent:first-of-type { margin-top: 12px; }
 .field { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 7px 0; }
 .field .switch { font-weight: 400; flex-direction: row-reverse; justify-content: space-between; width: 100%; }
@@ -145,7 +145,7 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
   button, .chip { min-height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-#website-form { display: grid; gap: 12px; padding: 4px 20px 20px; } #website-form label { display: grid; gap: 4px; font-size: 14px; } #website-form p { margin: 0; } #website-form textarea { resize: vertical; }
+#website-form { display: grid; gap: 12px; padding: 4px 20px 20px; } #website-form label { display: grid; gap: 4px; font-size: 14px; } #website-form p { margin: 0; } #website-form textarea { resize: vertical; } #website-form details { display: grid; gap: 10px; } #website-form summary { cursor: pointer; font-size: 14px; } #website-form details > * + * { margin-top: 10px; }
 #update { font-size: 13.5px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
 .bill { color: var(--soft); font-size: 13px; margin: 8px 0 0; }
 #thinking { padding: 5px 8px; border-radius: 99px; }
