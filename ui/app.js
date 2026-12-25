@@ -574,7 +574,7 @@ function openWebsite(w = null) {
   const go = h('button', {}, 'Lưu và kiểm tra');
   const wp = h('details', { open: !!w?.wpUser }, h('summary', {}, 'Tự nhập tài khoản WordPress'),
     h('p', { class: 'note' }, 'Để sửa chữ trên trang và bài viết. Mật khẩu ứng dụng tạo trong WordPress, mục Hồ sơ, khác với mật khẩu đăng nhập và thu hồi được bất cứ lúc nào.'),
-    field('wpUser', 'Tên đăng nhập WordPress'), secret('wpPassword', 'Mật khẩu ứng dụng', w?.wpUser));
+    field('wpUser', 'Tên đăng nhập WordPress (không phải tên đặt cho mật khẩu ứng dụng)'), secret('wpPassword', 'Mật khẩu ứng dụng', w?.wpUser));
   const ftp = h('details', { open: !!w?.host }, h('summary', {}, 'Cho sửa cả giao diện và mã nguồn (FTP)'),
     h('p', { class: 'note' }, 'Dùng tài khoản FTP của hosting. Nên tạo riêng một tài khoản chỉ mở thư mục của website.'),
     field('host', 'Máy chủ FTP', { placeholder: 'Tên máy chủ hosting ghi trong mục FTP Accounts' }),
@@ -591,8 +591,8 @@ function openWebsite(w = null) {
     const address = url.querySelector('input');
     if (!address.reportValidity()) return;
     const { by } = await api('website', { action: 'link', url: address.value });
-    if (by === 'cham') { hint.textContent = 'Đã mở trình duyệt. Đăng nhập WordPress nếu được hỏi, bấm Chấp thuận, rồi cho phép mở HG Hội Đồng AI.'; return; }
-    hint.textContent = 'Website này chặn cách nối một chạm, nên trình duyệt đang mở trang Hồ sơ. Ở mục Mật khẩu ứng dụng, đặt tên HG Hoi Dong AI, bấm Thêm mật khẩu ứng dụng, rồi chép vào ô bên dưới.';
+    if (by !== 'tay') { hint.textContent = `Đã mở trình duyệt. Đăng nhập WordPress nếu được hỏi, ${by === 'dat-ten' ? 'gõ HG Hoi Dong AI vào ô tên, ' : ''}đánh dấu ô đồng ý nếu có, bấm nút chấp thuận, rồi cho phép mở HG Hội Đồng AI.`; return; }
+    hint.textContent = 'Website này chặn cách nối một chạm, nên trình duyệt đang mở trang Hồ sơ. Ở mục Mật khẩu ứng dụng, đặt tên HG Hoi Dong AI, bấm Thêm mật khẩu ứng dụng, rồi chép mật khẩu vừa hiện vào ô bên dưới. Ô tên là tên đăng nhập WordPress của bạn.';
     wp.open = true;
     wp.querySelector('input').focus();
   });

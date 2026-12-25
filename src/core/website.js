@@ -110,6 +110,7 @@ export class Website {
     const wpMoved = url !== old.url || config.wpUser !== old.wpUser;
     const wpPassword = config.wpUser ? String(d.wpPassword || (wpMoved ? '' : await this.#secret('website-wp'))).replace(/\s+/g, '') : '';
     if (config.wpUser && !wpPassword) throw new SiteError('Hãy nhập mật khẩu ứng dụng của WordPress.');
+    if (d.wpPassword && !/^[a-z0-9]{24}$/i.test(wpPassword)) throw new SiteError('Đây không phải mật khẩu ứng dụng. Mật khẩu ứng dụng có 24 chữ và số, do WordPress tạo ở mục Hồ sơ, khác với mật khẩu đăng nhập.');
 
     if (host) await this.#findCode(config, password, Array.isArray(d.folders) ? d.folders : old.url === url ? old.folders : null);
     if (wpPassword) await this.#findWordPress(config, wpPassword, address.href);
@@ -249,7 +250,7 @@ export class Website {
       body: data && JSON.stringify(data),
     }).catch((e) => { throw new SiteError(`Không gọi được WordPress: ${e.message}`); });
     const out = await res.json().catch(() => null);
-    if (res.status === 401 || res.status === 403) throw new SiteError('WordPress từ chối tài khoản này. Kiểm tra tên đăng nhập và mật khẩu ứng dụng.');
+    if (res.status === 401 || res.status === 403) throw new SiteError(`WordPress không nhận tài khoản "${config.wpUser}". Ô tên phải là tên đăng nhập WordPress, không phải tên đặt cho mật khẩu ứng dụng. Bấm Nối qua WordPress để khỏi phải tự nhập. (WordPress trả lời: ${out?.message || res.status})`);
     if (!res.ok || !out) throw new SiteError(`WordPress báo lỗi ${res.status}: ${out?.message || 'không rõ'}`);
     if (Array.isArray(out)) out.total = Number(res.headers.get('x-wp-totalpages')) || 1;
     return out;
@@ -596,14 +597,19 @@ export class Websites {
     if (!wp.api.startsWith('https:') || !wp.authorize || new URL(wp.authorize).origin !== new URL(wp.api).origin) throw new SiteError('Website này chưa bật mật khẩu ứng dụng của WordPress.');
     const url = new URL(wp.authorize);
     url.searchParams.set('app_name', `HG Hoi Dong AI ${new Date().toISOString().slice(0, 16)}`);
-    // Tường lửa của một số website không cho mở trang chấp thuận. Khi đó mở hồ sơ để người dùng tự tạo mật khẩu ứng dụng.
-    const probe = await this.fetchFn(url.href, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
-    if (!probe || [403, 406].includes(probe.status)) { await this.open(`${base}/wp-admin/profile.php#application-passwords-section`); return { by: 'tay' }; }
+    const opens = () => this.fetchFn(url.href, { signal: AbortSignal.timeout(30_000) }).then((r) => ![403, 406].includes(r.status), () => false);
+    let by = 'cham';
+    if (!await opens()) {
+      // Có website không mở được trang này khi địa chỉ kèm app_name. Tham số đó không bắt buộc: bỏ đi thì WordPress hiện ô để người dùng tự đặt tên.
+      url.searchParams.delete('app_name');
+      by = 'dat-ten';
+      if (!await opens()) { await this.open(`${base}/wp-admin/profile.php#application-passwords-section`); return { by: 'tay' }; }
+    }
     const code = crypto.randomUUID();
     this.#links.set(code, base);
     url.searchParams.set('success_url', `${LINK}://web?ma=${code}`);
     await this.open(url.href);
-    return { by: 'cham' };
+    return { by };
   }
 
   // WordPress gọi lại sau khi người dùng chấp thuận. Mã lạ thì bỏ qua, để trang khác không tự nối vào được.

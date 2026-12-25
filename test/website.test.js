@@ -41,7 +41,7 @@ function fake(name) {
   const fetchFn = async (url, o = {}) => {
     const u = new URL(url);
     if (u.pathname === '/wp-json/') return Response.json({ name: 'Trường Ví Dụ', namespaces: ['wp/v2'], authentication: { 'application-passwords': { endpoints: { authorization: `${u.origin}/wp-admin/authorize-application.php` } } } });
-    if (u.pathname.endsWith('/authorize-application.php')) return new Response('', { status: net.wall ? 406 : 200 });
+    if (u.pathname.endsWith('/authorize-application.php')) return new Response('', { status: net.wall === 'het' || (net.wall && u.searchParams.has('app_name')) ? 406 : 200 });
     if (u.pathname.startsWith('/wp-json/')) {
       assert.match(o.headers.Authorization, /^Basic /);
       const [, type, id] = /v2\/(\w+)\/?(\d*)/.exec(u.pathname);
@@ -58,7 +58,9 @@ function fake(name) {
   fs.mkdirSync(folder);
   return { put, read, net, connect, fetchFn, secrets, store, folder, web: (rel) => path.join(folder, 'web-vidu.vn', rel), dir: path.join(root, name, 'dl') };
 }
-const ACCOUNT = { url: 'vidu.vn', host: 'may1.hosting.vn', user: 'hg', password: 'mk', wpUser: 'admin', wpPassword: 'ab cd' };
+const WP1 = 'a1'.repeat(12);
+const WP2 = 'b2'.repeat(12);
+const ACCOUNT = { url: 'vidu.vn', host: 'may1.hosting.vn', user: 'hg', password: 'mk', wpUser: 'admin', wpPassword: 'abcd EFGH 1234 abcd EFGH 1234' };
 async function site(name, more = {}) {
   const f = fake(name);
   const settings = { websites: [] };
@@ -246,9 +248,10 @@ test('nối WordPress: thiếu quyền hoặc thiếu mật khẩu thì không l
   const all = new Websites({ ...f, settings: { websites: [] } });
   await assert.rejects(all.configure({ url: 'vidu.vn' }), /WordPress hoặc tài khoản FTP/);
   await assert.rejects(all.configure({ url: 'vidu.vn', wpUser: 'a' }), /mật khẩu ứng dụng/);
+  await assert.rejects(all.configure({ url: 'vidu.vn', wpUser: 'a', wpPassword: 'mat-khau-dang-nhap' }), /không phải mật khẩu ứng dụng/);
   f.net.can = { edit_posts: true };
-  await assert.rejects(all.configure({ url: 'vidu.vn', wpUser: 'a', wpPassword: 'b' }), /không có quyền sửa/);
-  await assert.rejects(all.configure({ url: 'http://vidu.vn', wpUser: 'a', wpPassword: 'b' }), /https/);
+  await assert.rejects(all.configure({ url: 'vidu.vn', wpUser: 'a', wpPassword: WP1 }), /không có quyền sửa/);
+  await assert.rejects(all.configure({ url: 'http://vidu.vn', wpUser: 'a', wpPassword: WP1 }), /https/);
   assert.equal(all.sites.length, 0);
   assert.deepEqual(f.store, {});
 });
@@ -257,10 +260,10 @@ test('nối hai website: mật khẩu, bản sao và lựa chọn tách riêng',
   const f = fake('hai');
   const settings = { websites: [] };
   const all = new Websites({ ...f, settings });
-  await all.configure({ url: 'nhaccu.vn', wpUser: 'a', wpPassword: 'm1' });
-  await all.configure({ url: 'https://www.phongthu.vn/', wpUser: 'b', wpPassword: 'm2' });
-  assert.deepEqual([f.store['website-wp-nhaccu.vn'], f.store['website-wp-phongthu.vn']], ['m1', 'm2']);
-  assert.ok(!JSON.stringify(settings).includes('m1'));
+  await all.configure({ url: 'nhaccu.vn', wpUser: 'a', wpPassword: WP1 });
+  await all.configure({ url: 'https://www.phongthu.vn/', wpUser: 'b', wpPassword: WP2 });
+  assert.deepEqual([f.store['website-wp-nhaccu.vn'], f.store['website-wp-phongthu.vn']], [WP1, WP2]);
+  assert.ok(!JSON.stringify(settings).includes(WP1));
   const pick = (t) => all.pick(f.folder, t).map((x) => x.host);
   assert.deepEqual(pick('sửa chữ trên phongthu.vn'), ['phongthu.vn']);
   assert.deepEqual(pick('sửa web Nhạc Cụ'), ['nhaccu.vn']);
@@ -271,7 +274,7 @@ test('nối hai website: mật khẩu, bản sao và lựa chọn tách riêng',
   const again = new Websites({ ...f, settings: JSON.parse(JSON.stringify(settings)) });
   assert.equal(again.sites.length, 2);
   await again.configure({ action: 'forget', id: 'nhaccu.vn' });
-  assert.deepEqual([again.settings.websites.length, f.store['website-wp-nhaccu.vn'], f.store['website-wp-phongthu.vn']], [1, '', 'm2']);
+  assert.deepEqual([again.settings.websites.length, f.store['website-wp-nhaccu.vn'], f.store['website-wp-phongthu.vn']], [1, '', WP2]);
 });
 
 test('nối một chạm: chỉ nhận đúng mã đã phát, dùng một lần; bị tường lửa chặn thì mở trang Hồ sơ', async () => {
@@ -280,15 +283,19 @@ test('nối một chạm: chỉ nhận đúng mã đã phát, dùng một lần;
   const all = new Websites({ ...f, settings: { websites: [] }, open: async (u) => { opened.push(new URL(u)); } });
   assert.deepEqual(await all.configure({ action: 'link', url: 'vidu.vn' }), { by: 'cham' });
   const back = opened[0].searchParams.get('success_url');
-  const tail = '&user_login=admin&password=abcd';
+  const tail = `&user_login=admin&password=${WP1}`;
   assert.equal(await all.linked(`hg-hoi-dong-ai://web?ma=la${tail}`), null);
   assert.equal(all.sites.length, 0);
   assert.equal(await all.linked(back + tail), 'vidu.vn');
   assert.equal(await all.linked(back + tail), null);
   assert.equal(all.sites[0].config.wpUser, 'admin');
-  f.net.wall = true;
+  f.net.wall = 'ten';
+  assert.deepEqual(await all.configure({ action: 'link', url: 'vidu.vn' }), { by: 'dat-ten' });
+  assert.equal(opened[1].searchParams.has('app_name'), false);
+  assert.equal(await all.linked(opened[1].searchParams.get('success_url') + tail), 'vidu.vn');
+  f.net.wall = 'het';
   assert.deepEqual(await all.configure({ action: 'link', url: 'vidu.vn' }), { by: 'tay' });
-  assert.equal(opened[1].pathname, '/wp-admin/profile.php');
+  assert.equal(opened[2].pathname, '/wp-admin/profile.php');
 });
 
 test('nâng cấp từ bản chỉ nối một website: giữ nguyên kết nối và chỗ lưu', () => {
