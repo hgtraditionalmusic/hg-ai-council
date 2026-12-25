@@ -44,6 +44,7 @@
       <div class="row">
         <label class="switch"><input type="checkbox" id="council"><span></span>Làm việc chung</label>
         <select id="thinking" aria-label="Mức suy nghĩ" title="Mức suy nghĩ"><option value="thuong">Bình thường</option><option value="sau">Chuyên sâu</option></select>
+        <button id="web-plan" type="button" title="Dùng nghiên cứu chuyên sâu trên web Gemini hoặc ChatGPT, rồi dán kết quả cho nhóm làm">Bàn trên web</button>
         <div id="chips" role="group" aria-label="Chọn AI"></div>
       </div>
       <div id="files" hidden></div>
@@ -70,6 +71,7 @@
 </div>
 <dialog id="settings"><div class="head"><h2>Cài đặt và kết nối</h2><button class="icon" id="settings-close" aria-label="Đóng">✕</button></div><div id="settings-body"></div></dialog>
 <dialog id="website"><div class="head"><h2>Nối website</h2><button class="icon" id="website-close" aria-label="Đóng">✕</button></div><form id="website-form"></form></dialog>
+<dialog id="webplan"><div class="head"><h2>Bàn trên web</h2><button class="icon" id="webplan-close" aria-label="Đóng">✕</button></div><form id="webplan-form"></form></dialog>
 <dialog id="folders"><div class="head"><h2>Chọn thư mục làm việc</h2><button class="icon" id="folders-close" aria-label="Đóng">✕</button></div><div id="folders-body"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body>

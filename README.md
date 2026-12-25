@@ -63,7 +63,13 @@ Tới hết bước 3 chỉ được đọc. Trước bước 1, ứng dụng go
 
 Sửa rồi mà đa số vẫn bác bỏ thì ứng dụng dừng lại chờ duyệt. Ở mức Toàn quyền, chỉ cần một AI còn phản đối là chờ duyệt. Câu hỏi không cần làm gì trên máy thì ChatGPT và Gemini trả lời luôn, không tốn lượt nghiệm thu.
 
-Một trong hai AI bàn hết lượt thì AI kia bàn tiếp. Cả hai hết lượt thì các AI còn lại tự bàn, biểu quyết rồi làm. AI ở tầng làm hết lượt thì Hermes vào thay. Muốn đổi thành phần thì bấm chọn tên AI dưới công tắc **Làm việc chung**.
+Một trong hai AI bàn hết lượt thì AI kia bàn tiếp. Cả hai hết lượt thì những AI đã chọn mà còn lượt làm luôn. AI đang làm hết lượt thì AI khác nhận việc. ChatGPT ăn chung lượt với Codex, Gemini ăn chung lượt với Antigravity (trừ khi có khoá API riêng), nên một bên hết là ứng dụng cho cả hai nghỉ tới giờ có lượt lại. Hermes không tự vào thay, muốn vậy thì bật trong Cài đặt. Muốn đổi thành phần thì bấm chọn tên AI dưới công tắc **Làm việc chung**.
+
+## Bàn trên web, không tốn token của ứng dụng
+
+Bấm **Bàn trên web**, ghi yêu cầu, rồi bấm mở Gemini hoặc ChatGPT: câu hỏi được chép sẵn, bạn dán vào web, bật nghiên cứu chuyên sâu và gửi. Có kết quả thì dán về ứng dụng. Muốn hai bên bàn với nhau thì bấm nhờ AI kia xét lại rồi dán bản cuối. Bấm **Giao nhóm làm** là nhóm bỏ qua vòng bàn, nghiệm thu một lượt rồi làm.
+
+Phần dán đi dán lại phải làm tay, vì Google và OpenAI không mở cổng cho ứng dụng khác điều khiển nghiên cứu chuyên sâu của gói web. Cổng API của Gemini có nghiên cứu chuyên sâu nhưng tính tiền riêng theo lượt.
 
 ## Mức suy nghĩ và token
 

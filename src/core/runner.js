@@ -35,6 +35,15 @@ export function classify(message) {
   return 'failed';
 }
 
+// Đọc giờ có lượt lại từ câu báo lỗi, dạng "Resets in 94h38m32s". Không ghi thì trả về 0.
+export function resetAt(message, now = Date.now()) {
+  const m = /resets? in ((?:\d+\s*[dhms]\s*)+)/i.exec(String(message || ''));
+  if (!m) return 0;
+  const unit = { d: 86400, h: 3600, m: 60, s: 1 };
+  const secs = [...m[1].matchAll(/(\d+)\s*([dhms])/gi)].reduce((t, [, v, u]) => t + v * unit[u.toLowerCase()], 0);
+  return now + Math.min(secs, 31 * 86400) * 1000;
+}
+
 // Có CLI bị từ chối một quyền thì kết thúc luôn mà không trả lời. Nhắc lại đúng một lần trong cùng mạch,
 // chứ không nới quyền.
 export async function runAgent(options) {

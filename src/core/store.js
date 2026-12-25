@@ -8,7 +8,7 @@ export const DEFAULTS = {
   team: ['chatgpt', 'gemini', 'claude', 'codex', 'antigravity'], // hai AI đầu bàn, các AI sau nghiệm thu và làm
   lead: 'claude',
   autoExecute: true,      // thống nhất xong thì tự làm
-  hermesReserve: true,    // có AI hết lượt thì gọi Hermes vào thay
+  hermesReserve: false,   // AI làm việc hết lượt cả thì gọi Hermes vào thay. Hermes không bao giờ bàn thay ChatGPT, Gemini
   geminiKey: false,       // có khoá API Gemini, khoá lưu riêng
   models: {},
   speechLanguage: 'vi',
@@ -34,6 +34,9 @@ export class Store {
     // Bản cũ chưa chia tầng bàn và tầng làm: thêm hai AI bàn vào nhóm đúng một lần.
     if (old && !old.staged) this.settings.team = [...new Set(['chatgpt', 'gemini', ...this.settings.team])];
     this.settings.staged = true;
+    // Trước 0.8.0 Hermes tự vào thay. Tắt đúng một lần, ai cần thì bật lại trong Cài đặt.
+    if (!this.settings.hermesAsked) this.settings.hermesReserve = false;
+    this.settings.hermesAsked = true;
     // Bản cũ chỉ nối được một website.
     if (this.settings.website) this.settings.websites = [{ ...this.settings.website, first: true }];
     delete this.settings.website;

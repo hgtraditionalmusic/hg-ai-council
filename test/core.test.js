@@ -253,6 +253,7 @@ test('câu hỏi thì chỉ trả lời, không chia việc', async () => {
 
 test('AI hết lượt thì Hermes vào thay, chủ trì chuyển cho người khác', async () => {
   const app = newApp('d5');
+  app.settings.hermesReserve = true;
   const { id } = app.createSession(env.project);
   process.env.FAKE_QUOTA = 'claude';
   const f = finished(app);

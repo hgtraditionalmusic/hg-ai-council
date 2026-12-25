@@ -224,10 +224,11 @@ function drawChips() {
   const group = (label, worker) => h('div', { class: 'group' }, h('small', {}, label), ...state.agents.filter((a) => a.worker === worker).map(chip));
   $('chips').replaceChildren(...(council ? [group('Bàn', false), group('Nghiệm thu và làm', true)] : state.agents.map(chip)));
   const names = picked.map((id) => agent(id).name);
+  const out = picked.map((id) => agent(id).out).filter(Boolean).join(' ');
   const low = picked.map(agent).filter((a) => a.usage?.used >= 0.9).map((a) => `${a.name} đã dùng ${Math.round(a.usage.used * 100)}% hạn mức.`).join(' ');
   $('hint').textContent = `${council
     ? councilHint()
-    : `Chỉ ${names.join(', ')} trả lời.`} ${thinking === 'sau' ? 'Dùng model mạnh nên tốn nhiều token hơn.' : ''} ${low}`;
+    : `Chỉ ${names.join(', ')} trả lời.`} ${thinking === 'sau' ? 'Dùng model mạnh nên tốn nhiều token hơn.' : ''} ${low} ${out}`;
 }
 
 function councilHint() {
@@ -358,6 +359,22 @@ $('text').onkeydown = (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); $('composer').requestSubmit(); }
 };
 
+// Gửi một yêu cầu kèm các tệp đang đính.
+async function deliver(what) {
+  if (!current) {
+    const { id } = await api('sessions', { folder });
+    if (newLevel !== 'work') await api(`sessions/${id}/level`, { level: newLevel });
+    await openSession(id);
+    folder = '';
+    newLevel = 'work';
+  }
+  const { id } = current;
+  for (const f of files) f.id ??= await upload(id, f);
+  await api(`sessions/${id}/send`, { ...what, thinking, files: files.map((f) => f.id) });
+  files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+  files = [];
+}
+
 let sending = false;
 $('composer').onsubmit = act(async (e) => {
   e.preventDefault();
@@ -365,24 +382,80 @@ $('composer').onsubmit = act(async (e) => {
   if ((!text && !files.length) || sending) return;
   sending = true;
   try {
-    if (!current) {
-      const { id } = await api('sessions', { folder });
-      if (newLevel !== 'work') await api(`sessions/${id}/level`, { level: newLevel });
-      await openSession(id);
-      folder = '';
-      newLevel = 'work';
-    }
-    const { id } = current;
-    for (const f of files) f.id ??= await upload(id, f);
-    await api(`sessions/${id}/send`, { text, files: files.map((f) => f.id), mode: council ? 'council' : 'solo', thinking, agents: council ? team : solo });
-    files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
-    files = [];
+    await deliver({ text, mode: council ? 'council' : 'solo', agents: council ? team : solo });
     $('text').value = '';
     keep('draft', '');
     grow();
     $('log').scrollTop = $('log').scrollHeight;
   } finally { sending = false; files.forEach((f) => { f.sent = null; }); drawFiles(); }
 });
+// ---------- bàn trên web ----------
+
+// Nghiên cứu chuyên sâu trên web dùng lượt của gói web, không tốn token của app. Hai hãng không mở cổng cho app khác
+// điều khiển chỗ đó, nên người dùng tự bấm gửi ở web rồi dán kết quả về đây.
+const WEBS = [['Gemini', 'https://gemini.google.com/app'], ['ChatGPT', 'https://chatgpt.com/']];
+const webPrompt = (ask, answer) => `${answer ? `Dưới đây là yêu cầu của tôi và phương án một AI khác đã nghiên cứu. Hãy kiểm tra kỹ, chỉ ra chỗ sai hoặc thiếu, rồi viết lại thành MỘT phương án cuối cùng tốt nhất.` : 'Hãy nghiên cứu chuyên sâu yêu cầu dưới đây rồi đưa ra MỘT phương án tốt nhất.'}
+
+YÊU CẦU:
+${ask}
+${answer ? `\nPHƯƠNG ÁN CẦN KIỂM TRA:\n${answer}\n` : ''}
+Phương án sẽ được giao cho các AI khác làm trên máy tính của tôi, nên hãy viết bằng tiếng Việt, tối đa 1.500 từ, gồm: mục tiêu, các bước làm cụ thể theo thứ tự, nội dung cần dùng, rủi ro và cách kiểm tra kết quả. Đừng hỏi lại tôi, chỗ nào chưa rõ thì chọn cách hợp lý nhất và ghi rõ đã chọn gì. Điều chưa chắc thì ghi là chưa chắc.`;
+
+// Chép ngay trong lúc bấm, không chờ, để trình duyệt không chặn cả việc chép lẫn việc mở trang.
+function copy(text, near) {
+  const box = h('textarea', { value: text, readOnly: true, style: 'position:fixed;top:0;left:0;opacity:0' });
+  near.append(box);
+  box.select();
+  box.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy');
+  box.remove();
+  return ok;
+}
+
+function openWebPlan() {
+  const form = $('webplan-form');
+  const ask = h('textarea', { rows: 3, value: $('text').value.trim() || saved('webAsk', ''), oninput: () => keep('webAsk', ask.value) });
+  const answer = h('textarea', { rows: 8, value: saved('webPlan', ''), placeholder: 'Dán kết quả từ web vào đây', oninput: () => { keep('webPlan', answer.value); draw(); } });
+  const hint = h('p', { class: 'note' });
+  const go = h('button', { class: 'primary' }, 'Giao nhóm làm');
+  const webs = WEBS.map(([name, url]) => h('button', { type: 'button', onclick: () => {
+    if (!ask.value.trim()) { toast('Hãy ghi yêu cầu trước.'); ask.focus(); return; }
+    const ok = copy(webPrompt(ask.value.trim(), answer.value.trim()), form);
+    window.open(url, '_blank', 'noopener');
+    toast(ok ? `Đã chép câu hỏi. Dán vào ${name}, chọn nghiên cứu chuyên sâu rồi gửi.` : 'Máy không cho chép tự động. Bạn tự chép yêu cầu ở ô trên.');
+  } }));
+  const workers = () => team.filter((id) => agent(id).worker);
+  function draw() {
+    const has = !!answer.value.trim();
+    webs.forEach((b, i) => { b.textContent = has ? `Nhờ ${WEBS[i][0]} xét lại` : `Chép câu hỏi và mở ${WEBS[i][0]}`; });
+    hint.textContent = has
+      ? 'Muốn hai bên bàn với nhau thì nhờ AI kia xét lại, rồi dán bản cuối thay vào đây. Không cần thì giao nhóm làm luôn.'
+      : 'Trên web, dán câu hỏi, bật nghiên cứu chuyên sâu (Deep Research) rồi gửi. Phần này dùng lượt của gói web, không tốn token của app.';
+    go.disabled = !has;
+  }
+  form.replaceChildren(h('label', {}, 'Yêu cầu', ask), h('div', { class: 'acts' }, ...webs), hint,
+    h('label', {}, 'Phương án', answer),
+    h('p', { class: 'note' }, workers().length ? `${workers().map((id) => agent(id).name).join(', ')} nghiệm thu rồi làm. AI nào hết lượt thì AI khác làm thay.` : 'Chưa chọn AI nào làm việc. Bật Làm việc chung rồi chọn Claude, Codex hoặc Antigravity.'), go);
+  draw();
+  form.onsubmit = act(async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    if (!ask.value.trim()) { toast('Hãy ghi yêu cầu trước.'); ask.focus(); return; }
+    sending = true;
+    go.disabled = true;
+    try {
+      await deliver({ text: ask.value.trim(), given: answer.value.trim(), mode: 'council', agents: team });
+      if ($('text').value.trim() === ask.value.trim()) { $('text').value = ''; keep('draft', ''); grow(); }
+      keep('webAsk', '');
+      keep('webPlan', '');
+      $('webplan').close();
+    } finally { sending = false; go.disabled = false; files.forEach((f) => { f.sent = null; }); drawFiles(); }
+  });
+  $('webplan').showModal();
+}
+$('web-plan').onclick = () => openWebPlan();
+$('webplan-close').onclick = () => $('webplan').close();
+
 $('stop').onclick = act(() => api(`sessions/${current.id}/stop`, {}));
 // Bấm là khung mất ngay. Sau đó tải lại phiên, để đúng cả khi luồng tin bị đứt; máy chủ từ chối thì khung hiện lại.
 const decide = (what) => act(async () => {
@@ -458,7 +531,7 @@ function buildMessage(m) {
 }
 
 function buildCard(m) {
-  if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text,
+  if (m.role === 'user') return h('div', { class: 'msg user' }, h('small', {}, m.given ? `Gửi cả nhóm, kèm phương án có sẵn ${m.given.toLocaleString('vi-VN')} ký tự` : m.mode === 'council' ? 'Gửi cả nhóm' : `Gửi ${m.to.map((a) => agent(a).name).join(', ')}`), m.text,
     m.files?.length ? h('div', { class: 'sent' }, ...m.files.map((f) => (/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? h('img', { src: `/api/sessions/${current.id}/files/${f.id}`, alt: f.name, loading: 'lazy' }) : h('span', {}, f.name)))) : null);
   if (m.role === 'system') {
     return h('div', { class: 'msg system' }, m.text, m.shots?.length ? h('div', { class: 'shots' }, ...m.shots.map((p) => h('figure', {},
@@ -627,15 +700,16 @@ function drawSettings() {
         a.found ? h('button', { disabled: st?.status === 'testing', onclick: () => test(a.id) }, 'Gọi thử') : h('a', { href: a.install, target: '_blank', rel: 'noopener' }, 'Hướng dẫn cài'),
         a.found && desktop && !(a.id === 'gemini' && s.geminiKey) ? h('button', { onclick: () => desktop.login(a.id) }, 'Đăng nhập') : null),
       h('p', { class: st?.status === 'error' ? 'error' : '' }, line + extra),
+      a.out && st?.status !== 'error' ? h('p', { class: 'error' }, a.out) : null,
       a.usage ? h('p', { class: a.usage.used >= 0.9 ? 'error' : '' }, `Đã dùng ${Math.round(a.usage.used * 100)}% hạn mức${{ seven_day: ' tuần', five_hour: ' 5 giờ' }[a.usage.period] || ''}.`) : null,
       state.local ? h('input', { value: a.model, placeholder: 'Model (bỏ trống để dùng mặc định)', 'aria-label': `Model của ${a.name}`, onchange: (e) => save({ models: { [a.id]: e.target.value } }) }) : null,
       state.local && a.id === 'gemini' ? geminiKey(s) : null));
   }
   out.push(h('h3', {}, 'Làm việc chung'),
-    h('p', { class: 'note' }, 'ChatGPT và Gemini bàn, các AI còn lại nghiệm thu rồi làm. Hai AI này không dùng được thì các AI còn lại tự bàn, do AI chủ trì dưới đây dẫn dắt.'),
+    h('p', { class: 'note' }, 'ChatGPT và Gemini bàn, các AI còn lại nghiệm thu rồi làm. Hai AI này hết lượt thì AI nào còn lượt làm luôn. AI chủ trì viết phương án chung khi có ngồi bàn.'),
     choose('AI chủ trì', s.lead, state.agents.map((a) => [a.id, a.name]), (v) => save({ lead: v })),
     toggle('Thống nhất xong thì tự làm luôn', s.autoExecute, (v) => save({ autoExecute: v })),
-    toggle('Có AI hết lượt thì gọi Hermes vào thay', s.hermesReserve, (v) => save({ hermesReserve: v })));
+    toggle('Các AI làm việc hết lượt cả thì gọi Hermes vào làm thay', s.hermesReserve, (v) => save({ hermesReserve: v })));
   if (state.local) {
     out.push(h('h3', {}, 'Nói để nhập'), choose('Ngôn ngữ khi nói', s.speechLanguage, [['vi', 'Tiếng Việt'], ['en', 'Tiếng Anh']], (v) => save({ speechLanguage: v })));
     out.push(h('h3', {}, 'Điều khiển từ điện thoại'),

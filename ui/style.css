@@ -145,6 +145,7 @@ dialog h2 { font-size: 17px; margin: 0; } dialog h3 { font-size: 15px; margin: 2
   button, .chip { min-height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#webplan-form { display: grid; gap: 12px; padding: 12px 20px 20px; } #webplan-form label { display: grid; gap: 4px; font-size: 14px; } #webplan-form p { margin: 0; } #webplan-form textarea { resize: vertical; width: 100%; } #webplan-form .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 #website-form { display: grid; gap: 12px; padding: 4px 20px 20px; } #website-form label { display: grid; gap: 4px; font-size: 14px; } #website-form p { margin: 0; } #website-form textarea { resize: vertical; } #website-form details { display: grid; gap: 10px; } #website-form summary { cursor: pointer; font-size: 14px; } #website-form details > * + * { margin-top: 10px; }
 #update { font-size: 13.5px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
 .bill { color: var(--soft); font-size: 13px; margin: 8px 0 0; }

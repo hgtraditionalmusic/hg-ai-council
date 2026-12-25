@@ -6,7 +6,7 @@ import { afterEach, test } from 'node:test';
 import { AGENTS, geminiByKey } from '../src/core/agents.js';
 import { App } from '../src/core/app.js';
 import { askGemini } from '../src/core/gemini.js';
-import { runAgent } from '../src/core/runner.js';
+import { resetAt, runAgent } from '../src/core/runner.js';
 import { finished, setup } from './fake/setup.js';
 
 const env = setup();
@@ -18,7 +18,7 @@ afterEach(() => {
   for (const k of ['FAKE_AGREE', 'FAKE_REJECT', 'FAKE_QUOTA']) delete process.env[k];
 });
 
-async function ask(name, { text = 'tạo tệp', level = 'work', agents = TEAM, thinking, secrets, before = () => {} } = {}) {
+async function ask(name, { text = 'tạo tệp', level = 'work', agents = TEAM, thinking, given, secrets, before = () => {} } = {}) {
   // gap 0: khoảng nghỉ giữa hai lần mở cùng một CLI chỉ cần cho CLI thật.
   const app = new App({ dataDir: path.join(env.data, name), workspaceDir: env.root, secrets, run: (o) => runAgent({ ...o, gap: 0 }) });
   await before(app);
@@ -26,7 +26,7 @@ async function ask(name, { text = 'tạo tệp', level = 'work', agents = TEAM, 
   app.setLevel(id, level);
   const from = fs.existsSync(process.env.FAKE_LOG) ? env.calls().length : 0;
   const f = finished(app);
-  app.send(id, { text, mode: 'council', agents, thinking });
+  app.send(id, { text, mode: 'council', agents, given, thinking });
   const s = await f;
   const by = (phase) => s.messages.filter((m) => m.phase === phase).map((m) => m.agent);
   return { app, id, s, by, last: s.messages.at(-1), calls: env.calls().slice(from) };
@@ -78,23 +78,78 @@ test('câu hỏi hoặc phiên chỉ đọc thì không tốn lượt nghiệm t
   r.app.close();
 });
 
-test('một AI bàn hết lượt thì AI kia bàn tiếp, cả hai hết lượt thì các AI còn lại tự bàn', async () => {
+test('một AI bàn hết lượt thì AI kia bàn tiếp, AI làm hết lượt thì AI khác làm', async () => {
   process.env.FAKE_QUOTA = 'agy';
   const one = await ask('con-mot');
-  assert.deepEqual([one.by('propose'), one.by('vote'), one.last.kind], [['chatgpt', 'gemini'], [], 'report']);
-  assert.ok(!one.by('propose').includes('hermes'));
+  // Antigravity ăn chung lượt với Gemini nên bị bỏ qua luôn, không mở CLI thêm lần nào.
+  assert.deepEqual([one.by('propose'), one.by('vote'), one.by('accept'), one.last.kind], [['chatgpt', 'gemini'], [], ['claude', 'codex'], 'report']);
+  assert.equal(one.calls.filter((c) => c.tool === 'agy').length, 1);
+  assert.ok(one.app.agents().find((a) => a.id === 'antigravity').out);
+  // Gọi thử được thì cả hai lại vào nhóm.
+  delete process.env.FAKE_QUOTA;
+  await one.app.test('gemini');
+  assert.equal(one.app.agents().find((a) => a.id === 'antigravity').out, '');
   one.app.close();
+});
+
+test('cả hai AI bàn hết lượt thì AI nào còn lượt làm luôn, không gọi Hermes', async () => {
   process.env.FAKE_QUOTA = 'agy,codex';
-  const none = await ask('het-ca-hai', { agents: ['chatgpt', 'gemini', 'hermes', 'claude'] });
-  assert.ok(none.s.messages.some((m) => /ChatGPT và Gemini đều không trả lời được/.test(m.text)));
-  assert.equal(none.by('plan').at(-1), 'claude');
-  assert.equal(none.last.kind, 'report', none.last.text);
+  const none = await ask('het-ca-hai', { before: (a) => { a.settings.hermesReserve = true; } });
+  assert.deepEqual([none.last.agent, none.last.status, none.s.status, none.by('plan')], ['claude', 'done', 'idle', []]);
+  assert.ok(none.calls.every((c) => c.tool !== 'hermes'));
+  // Lần sau biết trước ai hết lượt nên chỉ gọi đúng Claude.
+  const before = env.calls().length;
+  let f = finished(none.app);
+  none.app.send(none.id, { text: 'tạo tệp', mode: 'council', agents: TEAM });
+  await f;
+  assert.deepEqual(env.calls().slice(before).map((c) => c.tool), ['claude']);
+  // Còn hai AI làm việc thì hai AI đó tự chốt rồi làm.
+  f = finished(none.app);
+  none.app.send(none.id, { text: 'tạo tệp', mode: 'council', agents: [...TEAM, 'hermes'] });
+  const s = await f;
+  assert.equal(s.messages.at(-1).kind, 'report');
+  // Không còn ai thì báo rõ.
+  f = finished(none.app);
+  none.app.send(none.id, { text: 'tạo tệp', mode: 'council', agents: ['chatgpt', 'gemini', 'codex'] });
+  assert.match((await f).messages.at(-1).text, /cũng đã hết lượt/);
   none.app.close();
 });
 
-test('AI nghiệm thu hết lượt cả thì Hermes vào thay và nhận việc', async () => {
+test('phương án mang từ web vào: không tốn lượt bàn, nghiệm thu rồi làm, AI hết lượt thì người khác nhận việc', async () => {
+  const given = `# Phương án từ web\n${'chi tiết '.repeat(3000)}HẾT`;
+  const w = await ask('tu-web', { given });
+  assert.deepEqual([w.by('propose'), w.by('plan'), w.by('vote'), w.by('accept'), w.by('task').length, w.last.kind], [[], [], [], ['claude', 'codex', 'antigravity'], 1, 'report']);
+  assert.ok(w.calls.filter((c) => /<viec_cua_ban/.test(c.prompt)).every((c) => c.prompt.includes('HẾT'))); // không bị cắt
+  w.app.close();
+  process.env.FAKE_QUOTA = 'claude,agy';
+  const c = await ask('tu-web-2', { given });
+  assert.deepEqual([c.by('task'), c.last.kind], [['codex'], 'report']);
+  c.app.close();
+  // Đa số bác bỏ mà không còn AI bàn nào để sửa: chờ người dùng, không tự làm.
+  process.env.FAKE_QUOTA = 'codex,agy';
+  process.env.FAKE_AGREE = 'no';
+  const no = await ask('tu-web-3', { given });
+  assert.deepEqual([no.by('task'), no.s.status], [[], 'waiting']);
+  const f = finished(no.app);
+  no.app.approve(no.id);
+  assert.equal((await f).messages.at(-1).kind, 'report');
+  assert.throws(() => no.app.send(no.id, { text: 'x', mode: 'council', agents: ['gemini'], given }), /AI làm được việc/);
+  no.app.close();
+});
+
+test('đọc giờ có lượt lại', () => {
+  assert.equal(resetAt('Individual quota reached. Resets in 94h38m32s.', 0), (94 * 3600 + 38 * 60 + 32) * 1000);
+  assert.equal(resetAt('resets in 2d 3h', 0), 51 * 3600_000);
+  assert.deepEqual([resetAt('out of credits'), resetAt('')], [0, 0]);
+});
+
+test('AI nghiệm thu hết lượt cả: chỉ gọi Hermes khi người dùng tự bật', async () => {
   process.env.FAKE_QUOTA = 'claude';
-  const { app, by, last } = await ask('hermes-thay', { agents: ['chatgpt', 'gemini', 'claude'] });
+  const agents = ['chatgpt', 'gemini', 'claude'];
+  const off = await ask('hermes-tat', { agents });
+  assert.deepEqual([off.by('accept'), off.by('task'), off.s.status], [['claude'], [], 'waiting']);
+  off.app.close();
+  const { app, by, last } = await ask('hermes-thay', { agents, before: (a) => { a.settings.hermesReserve = true; } });
   assert.deepEqual(by('accept'), ['claude', 'hermes']);
   assert.ok(by('task').every((a) => a === 'hermes') && by('task').length);
   assert.equal(last.kind, 'report');
@@ -104,14 +159,16 @@ test('AI nghiệm thu hết lượt cả thì Hermes vào thay và nhận việc
 test('cài đặt bản cũ được thêm hai AI bàn đúng một lần', () => {
   const dir = path.join(env.data, 'cu');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ team: ['claude', 'codex'] }));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ team: ['claude', 'codex'], hermesReserve: true }));
   const a = new App({ dataDir: dir });
   assert.deepEqual(a.settings.team, ['chatgpt', 'gemini', 'claude', 'codex']);
+  assert.equal(a.settings.hermesReserve, false); // Hermes không còn tự vào thay
   a.settings.team = ['claude', 'codex'];
+  a.settings.hermesReserve = true;
   a.store.saveSettings();
   a.close();
   const b = new App({ dataDir: dir });
-  assert.deepEqual(b.settings.team, ['claude', 'codex']);
+  assert.deepEqual([b.settings.team, b.settings.hermesReserve], [['claude', 'codex'], true]);
   b.close();
 });
 

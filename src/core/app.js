@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, AGENT_IDS, geminiByKey } from './agents.js';
-import { Cancelled, Council } from './council.js';
+import { Cancelled, Council, TalkersOut } from './council.js';
 import { describeFiles, readMedia, saveFile } from './files.js';
 import { SiteError, Websites } from './website.js';
 import { checkGeminiKey } from './gemini.js';
 import { findUrls, Material } from './material.js';
 import { findExecutable } from './platform.js';
-import { runAgent } from './runner.js';
+import { resetAt, runAgent } from './runner.js';
 import { Snapshots } from './snapshot.js';
 import { Speech } from './speech.js';
 import { Store } from './store.js';
@@ -40,6 +40,7 @@ export class App extends EventEmitter {
     this.locks = new Map();  // sessionId -> thư mục đang được sửa
     this.health = {};
     this.noTier = new Set(); // AI mà gói của người dùng không có model nhẹ
+    this.out = new Map();    // lượt dùng đã hết: nhóm lượt -> giờ có lại
     this.usage = {};         // hạn mức mà CLI tự báo, hiện chỉ Claude có
   }
 
@@ -64,6 +65,7 @@ export class App extends EventEmitter {
     this.settings.geminiKey = !!key;
     this.store.saveSettings();
     delete this.health.gemini;
+    this.out.delete('gemini');
     this.#useGemini(key);
   }
 
@@ -134,7 +136,7 @@ export class App extends EventEmitter {
 
   // remote: lệnh đến từ điện thoại không bao giờ chạy ở mức toàn quyền.
   // Đang chạy thì yêu cầu mới vào hàng chờ và tự chạy khi tới lượt.
-  send(id, { text, mode = 'solo', agents = [], files = [], thinking = 'thuong', remote = false }) {
+  send(id, { text, mode = 'solo', agents = [], files = [], thinking = 'thuong', remote = false, given = '' }) {
     const s = this.session(id);
     const attached = [...new Set(files)].filter((f) => Object.hasOwn(s.files ??= {}, f));
     const body = String(text || '').trim() || (attached.length ? 'Hãy xem các tệp đính kèm.' : '');
@@ -142,8 +144,12 @@ export class App extends EventEmitter {
     if (body.length > 200_000) throw new UserError('Nội dung quá dài.');
     const picked = [...new Set(agents)].filter((a) => AGENT_IDS.includes(a));
     if (!picked.length) throw new UserError('Hãy chọn ít nhất một AI.');
-    if (mode === 'council' && picked.length < 2) throw new UserError('Làm việc chung cần ít nhất hai AI.');
-    const item = { id: crypto.randomUUID(), text: body, mode: mode === 'council' ? 'council' : 'solo', agents: picked, files: attached, thinking: thinking === 'sau' ? 'sau' : 'thuong', remote: !!remote };
+    // given: phương án người dùng mang tới, thường là kết quả nghiên cứu chuyên sâu trên web. Có nó thì nhóm bỏ qua vòng bàn.
+    const plan = mode === 'council' ? String(given || '').trim() : '';
+    if (plan.length > 100_000) throw new UserError('Phương án dài quá 100.000 ký tự. Hãy nhờ AI trên web rút gọn rồi dán lại.');
+    if (plan && !picked.some((a) => AGENTS[a].worker)) throw new UserError('Hãy chọn ít nhất một AI làm được việc: Claude, Codex, Antigravity hoặc Hermes.');
+    if (mode === 'council' && !plan && picked.length < 2) throw new UserError('Làm việc chung cần ít nhất hai AI.');
+    const item = { id: crypto.randomUUID(), text: body, mode: mode === 'council' ? 'council' : 'solo', agents: picked, files: attached, thinking: thinking === 'sau' ? 'sau' : 'thuong', remote: !!remote, given: plan };
     if (this.jobs.has(s.id)) {
       if ((s.queue ??= []).length >= 50) throw new UserError('Hàng chờ đã đầy.');
       s.queue.push(item);
@@ -191,7 +197,7 @@ export class App extends EventEmitter {
 
   #fileDir(s) { return path.join(this.store.dir, 'tep', s.id); }
 
-  #run(s, { text: body, mode, agents: picked, files, thinking, remote }) {
+  #run(s, { text: body, mode, agents: picked, files, thinking, remote, given = '' }) {
     const level = remote && s.level === 'full' ? 'work' : s.level;
     const writes = level !== 'read' && picked.some((a) => AGENTS[a].worker);
     const signal = this.#begin(s, writes);
@@ -201,9 +207,9 @@ export class App extends EventEmitter {
     s.thinking = thinking;
     if (!s.messages.length) { s.title = body.split('\n')[0].slice(0, 70); this.#changed(s); }
     const context = this.#history(s);
-    const asked = this.#message(s, { role: 'user', text: body, to: picked, mode, files: files.map((f) => { const { id, name, kind } = s.files[f]; return { id, name, kind }; }) });
+    const asked = this.#message(s, { role: 'user', text: body, to: picked, mode, given: given.length || undefined, files: files.map((f) => { const { id, name, kind } = s.files[f]; return { id, name, kind }; }) });
     this.#finish(s, this.#prepare(s, asked, files.map((f) => s.files[f]), signal).then(() => (mode === 'council'
-      ? this.#council(s, { request: withFiles(asked), context, team: picked, level, signal })
+      ? this.#council(s, { request: withFiles(asked), context, team: picked, level, signal, given }, asked)
       : this.#solo(s, { asked, agents: picked, level, signal }))));
   }
 
@@ -423,10 +429,12 @@ export class App extends EventEmitter {
   }
 
   async #call(s, agent, prompt, { phase = '', title = '', level, tier = '', resume = '', before = null, dirs = [], signal, skip }) {
+    if (phase && this.#outUntil(agent)) return { ok: false, kind: 'quota', error: this.#outText(agent), text: '', ms: 0, used: null };
     const msg = this.#message(s, { role: 'agent', agent, phase, title, status: 'running', tools: [] });
     let last = 0;
     const own = this.settings.models[agent] || '';
     const pick = !own && s.thinking !== 'sau' && !this.noTier.has(agent) ? AGENTS[agent].cli.tiers?.[tier] : null;
+    // Biết chắc còn hết lượt thì nhóm bỏ qua luôn, khỏi mở CLI chỉ để nhận lại câu báo lỗi. Ra lệnh riêng thì vẫn gọi thử.
     const ask = (choice) => this.run({
       agent, prompt, level, resume, dirs, apiKey: agent === 'gemini' ? this.geminiKey : '', signal: skip ? AbortSignal.any([signal, skip]) : signal, cwd: s.folder, ...choice,
       onEvent: (ev) => {
@@ -451,7 +459,33 @@ export class App extends EventEmitter {
     msg.ms = res.ms;
     if (res.used) msg.used = before ? { input: res.used.input - before.input, cached: res.used.cached - before.cached, output: res.used.output - before.output } : res.used;
     this.#update(s, msg);
-    return res;
+    this.#remember(agent, res);
+    return res.kind === 'quota' && this.#outUntil(agent) ? { ...res, error: this.#outText(agent) } : res;
+  }
+
+  // ChatGPT với Codex, và Gemini (khi không có khoá riêng) với Antigravity, ăn chung một lượt dùng: một bên hết là cả hai hết.
+  #pool(agent) { return agent === 'gemini' && this.geminiKey ? 'gemini' : AGENTS[agent].cli.bin; }
+
+  #remember(agent, res) {
+    const pool = this.#pool(agent);
+    if (res.ok) { if (!this.out.delete(pool)) return; } else {
+      if (res.kind !== 'quota') return;
+      // Không báo giờ thì chỉ nghỉ 10 phút, và chỉ với hai lượt dùng chung. Claude có hạn mức theo model nên không suy ra được cho lượt sau.
+      const until = resetAt(res.error) || (['codex', 'agy'].includes(pool) ? Date.now() + 10 * 60_000 : 0);
+      if (!until) return;
+      this.out.set(pool, { until, exact: !!resetAt(res.error) });
+    }
+    this.emit('event', { type: 'agents' });
+  }
+
+  #outUntil(agent) {
+    const o = this.out.get(this.#pool(agent));
+    return o && o.until > Date.now() ? o.until : 0;
+  }
+
+  #outText(agent) {
+    const o = this.out.get(this.#pool(agent));
+    return `${AGENTS[agent].name} đã hết lượt dùng của gói${o.exact ? `, có lại lúc ${clock(o.until)}` : ''}.`;
   }
 
   // Ra lệnh riêng: mỗi AI giữ mạch trò chuyện của chính nó, và được bổ sung những gì nó chưa thấy.
@@ -503,7 +537,7 @@ export class App extends EventEmitter {
 
   #webDir(s) { return path.join(this.store.dir, 'trang-web', s.id); }
 
-  #makeCouncil(s, { request, context, team, level, signal, material, site }) {
+  #makeCouncil(s, { request, context, team, level, signal, material, site, given = '' }) {
     let before = null;
     const snapshot = {
       before: async () => {
@@ -524,13 +558,31 @@ export class App extends EventEmitter {
     return new Council({
       call: (agent, prompt, opts) => this.#call(s, agent, prompt, { ...opts, dirs: [...material.dirs, ...this.#fileDirs(s)], signal }),
       note: (t, pages) => this.#note(s, t, pages ? { shots: shots(pages) } : {}),
-      team, request, context, level, snapshot, material, site,
+      team, request, context, level, snapshot, material, site, given,
       patience: this.patience, lead: this.settings.lead, thinking: s.thinking,
       reserve: this.settings.hermesReserve && findExecutable('hermes') ? ['hermes'] : [],
     });
   }
 
-  async #council(s, opts) {
+  // Người bàn hết lượt cả thì những AI đã chọn mà còn lượt làm luôn, không gọi thêm AI ngoài nhóm.
+  async #council(s, opts, asked) {
+    const talkers = opts.team.filter((a) => !AGENTS[a].worker);
+    const workers = opts.team.filter((a) => AGENTS[a].worker);
+    try {
+      if (!opts.given && talkers.length && workers.length && talkers.every((a) => this.#outUntil(a))) throw new TalkersOut(talkers);
+      await this.#meet(s, opts);
+    } catch (e) {
+      if (!(e instanceof TalkersOut)) throw e;
+      const left = workers.filter((a) => !this.#outUntil(a));
+      const why = talkers.map((a) => (this.#outUntil(a) ? this.#outText(a) : `${AGENTS[a].name} không trả lời được.`)).join(' ');
+      if (!left.length) throw new Error(`${why} Các AI làm việc cũng đã hết lượt.`);
+      this.#note(s, `${why} Lần này ${left.map((a) => AGENTS[a].name).join(', ')} làm luôn. Muốn có phương án nghiên cứu sâu thì bấm Bàn trên web.`);
+      if (left.length > 1) await this.#meet(s, { ...opts, team: left });
+      else await this.#solo(s, { asked, agents: left, level: opts.level, signal: opts.signal });
+    }
+  }
+
+  async #meet(s, opts) {
     const dir = this.#webDir(s);
     fs.rmSync(dir, { recursive: true, force: true });
     const material = new Material({ folder: s.folder, dir, view: this.viewPage, signal: opts.signal });
@@ -551,7 +603,7 @@ export class App extends EventEmitter {
     if (opts.level === 'read') { this.#note(s, 'Phiên đang ở mức chỉ đọc nên nhóm dừng ở phương án.'); return; }
     if (plan.agreed && this.settings.autoExecute) { await this.#execute(s, council, plan, opts.level); return; }
     s.pending = {
-      request: opts.request, context: opts.context, team: council.alive,
+      request: opts.request, context: opts.context, team: council.alive, given: opts.given,
       plan: { plan: plan.plan, tasks: plan.tasks, notes: plan.notes }, material: material.save(),
       why: plan.agreed ? 'Nhóm đã chốt phương án, chờ bạn duyệt.' : 'Nhóm chưa chốt được phương án. Bạn xem phương án và ý kiến còn lại rồi quyết định.',
     };
@@ -583,7 +635,7 @@ export class App extends EventEmitter {
   agents() {
     return AGENT_IDS.map((id) => ({
       id, name: AGENTS[id].name, worker: AGENTS[id].worker, login: AGENTS[id].login, install: AGENTS[id].install,
-      found: (id === 'gemini' && !!this.geminiKey) || !!findExecutable(AGENTS[id].cli.bin), model: this.settings.models[id] || '', health: this.health[id] || null, usage: this.usage[id] || null,
+      found: (id === 'gemini' && !!this.geminiKey) || !!findExecutable(AGENTS[id].cli.bin), model: this.settings.models[id] || '', health: this.health[id] || null, out: this.#outUntil(id) ? this.#outText(id) : '', usage: this.usage[id] || null,
     }));
   }
 
@@ -596,6 +648,7 @@ export class App extends EventEmitter {
     this.emit('event', { type: 'agents' });
     const r = await this.run({ agent, cwd, level: 'read', model: this.settings.models[agent] || '', apiKey: agent === 'gemini' ? this.geminiKey : '', prompt: 'Chỉ trả lời đúng một từ: OK',
       onEvent: (ev) => { if (ev.type === 'usage') this.usage[agent] = { used: ev.used, period: ev.period }; }, timeoutMs: 6 * 60_000 });
+    this.#remember(agent, r);
     this.health[agent] = r.ok ? { status: 'ok', ms: r.ms, at: Date.now() } : { status: 'error', error: r.error, at: Date.now() };
     this.emit('event', { type: 'agents' });
     return this.health[agent];
@@ -609,6 +662,7 @@ export class App extends EventEmitter {
   }
 }
 
+const clock = (t) => { const d = new Date(t); return `${d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} ngày ${d.getDate()}/${d.getMonth() + 1}`; };
 const noSecrets = { get: async () => '', set: async () => { throw new UserError('Chỉ lưu được mật khẩu khi chạy bằng ứng dụng trên máy tính.'); } };
 // Ảnh đầu trang ở hai khổ màn hình, để người dùng thấy đúng thứ nhóm đang xem.
 const shots = (pages) => pages.filter((p) => p.images.length).map((p) => ({ url: p.url, at: Date.now(), images: ['may-tinh', 'dien-thoai'].map((k) => p.images.map((f) => path.basename(f)).find((n) => n.includes(k))).filter(Boolean) }));
