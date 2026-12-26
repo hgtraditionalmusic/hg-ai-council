@@ -1,0 +1,38 @@
+# Ghép tệp cập nhật đã mã hoá của HG Trung Tâm rồi đăng lên pre-release hg-trung-tam.
+# Mã nguồn của ứng dụng không nằm ở đây. Release này không bao giờ được là "latest".
+name: Cập nhật HG Trung Tâm
+on:
+  push:
+    branches: [cap-nhat-hg-trung-tam]
+permissions:
+  contents: write
+jobs:
+  dang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ghép và đối chiếu
+        run: |
+          mkdir ra
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            for (const m of fs.readdirSync("tep").filter((f) => /^cap-nhat-(win|mac)\.json$/.test(f))) {
+              const info = JSON.parse(fs.readFileSync("tep/" + m, "utf8"));
+              for (const { name, size, sha512 } of Object.values(info.files)) {
+                if (!/^[\w.-]+\.(exe|dmg)\.khoa$/.test(name)) throw new Error("Tên lạ: " + name);
+                const data = Buffer.concat(fs.readdirSync("tep").filter((f) => f.startsWith(name + ".")).sort().map((f) => fs.readFileSync("tep/" + f)));
+                if (data.length !== size || crypto.createHash("sha512").update(data).digest("hex") !== sha512) throw new Error("Sai mã kiểm tra: " + name);
+                fs.writeFileSync("ra/" + name, data);
+              }
+              fs.copyFileSync("tep/" + m, "ra/" + m);
+            }'
+      - name: Đăng
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view hg-trung-tam >/dev/null 2>&1 || gh release create hg-trung-tam --prerelease --latest=false --target main --title "Tệp cập nhật HG Trung Tâm" --notes "Tệp đã mã hoá, chỉ ứng dụng HG Trung Tâm đã cài mới dùng được."
+          gh release upload hg-trung-tam ra/*.khoa --clobber
+          gh release upload hg-trung-tam ra/*.json --clobber
+          # Giữ hai bản gần nhất.
+          gh release view hg-trung-tam --json assets --jq '[.assets[]|select(.name|endswith(".exe.khoa"))]|sort_by(.createdAt)|reverse|.[2:][]|.name' | while read -r f; do gh release delete-asset hg-trung-tam "$f" -y; done
