@@ -1,0 +1,27 @@
+# Đăng gói cập nhật đã mã hoá của HG Tai Chi Studio lên pre-release hg-tai-chi.
+# Mã nguồn không nằm ở đây. Release này không bao giờ là "latest".
+name: Cập nhật HG Tai Chi Studio
+on:
+  push:
+    branches: [cap-nhat-hg-tai-chi]
+permissions:
+  contents: write
+jobs:
+  dang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Đối chiếu
+        run: |
+          cd tep
+          name=$(jq -r .name cap-nhat-tai-chi.json)
+          [[ "$name" =~ ^hg-tai-chi-[0-9]+\.[0-9]+\.[0-9]+\.khoa$ ]]
+          echo "$(jq -r .sha512 cap-nhat-tai-chi.json)  $name" | sha512sum -c -
+      - name: Đăng
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view hg-tai-chi >/dev/null 2>&1 || gh release create hg-tai-chi --prerelease --latest=false --target main --title "Tệp cập nhật HG Tai Chi Studio" --notes "Tệp đã mã hoá, chỉ ứng dụng HG Tai Chi Studio đã cài mới dùng được."
+          gh release upload hg-tai-chi tep/*.khoa --clobber
+          gh release upload hg-tai-chi tep/cap-nhat-tai-chi.json --clobber
